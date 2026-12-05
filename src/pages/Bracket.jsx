@@ -174,15 +174,9 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
   )
 }
 
-/* ---------- เกมของส่วนแบบจัดอันดับ: แผนผัง + กรอกอันดับเอง ---------- */
+/* ---------- เกมของส่วนแบบจัดอันดับ: แผนผัง ---------- */
 export function GameRanks({ games, teams, results, reload, userId, disabled, canDraw = false }) {
   const matches = useRows('matches', 'round')
-  const setRank = async (gameId, teamId, v) => {
-    const { error } = v === ''
-      ? await supabase.from('game_results').delete().match({ game_id: gameId, team_id: teamId })
-      : await supabase.from('game_results').upsert({ game_id: gameId, team_id: teamId, rank: Number(v), updated_by: userId })
-    if (!fail(error)) { notify(v === '' ? 'ล้างอันดับแล้ว' : `บันทึกอันดับ ที่ ${v} แล้ว`); reload() }
-  }
   if (!games.length) return <p className="text-sm text-slate-500">ยังไม่มีเกมในส่วนนี้ (เพิ่มได้ที่เมนู เกณฑ์การให้คะแนน)</p>
   return (
     <div className="space-y-4">
@@ -190,24 +184,6 @@ export function GameRanks({ games, teams, results, reload, userId, disabled, can
         <div key={g.id} className="card p-5">
           <Bracket game={g} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
             userId={userId} canDraw={canDraw} disabled={disabled} />
-          <details className="mt-4">
-            <summary className="text-sm font-bold text-slate-500 cursor-pointer select-none">กรอกอันดับเอง (ไม่ใช้แผนผัง)</summary>
-            <p className="text-xs text-slate-400 mt-1">ถ้าเกมนี้มีแผนผัง การกดผู้ชนะในแผนผังครั้งถัดไปจะเขียนทับอันดับที่กรอกเอง</p>
-            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {teams.map((t) => {
-                const r = results.find((x) => x.game_id === g.id && x.team_id === t.id)
-                return (
-                  <label key={t.id} className="block">
-                    <span className="flex items-center gap-2 text-sm font-semibold"><TeamDot team={t} />{t.name}</span>
-                    <select disabled={disabled} className="input w-full mt-1" value={r?.rank ?? ''} onChange={(e) => setRank(g.id, t.id, e.target.value)}>
-                      <option value="">— ยังไม่มี —</option>
-                      {[1, 2, 3, 4].map((n) => <option key={n} value={n}>ที่ {n}</option>)}
-                    </select>
-                  </label>
-                )
-              })}
-            </div>
-          </details>
         </div>
       ))}
     </div>
