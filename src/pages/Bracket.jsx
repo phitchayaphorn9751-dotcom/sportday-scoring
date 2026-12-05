@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { supabase, useRows, fail, notify, confirmBox } from '../lib/supabase'
+import { supabase, useRows, useRealtime, fail, notify, confirmBox } from '../lib/supabase'
 import { TeamDot } from '../Team.jsx'
 import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
 
@@ -261,6 +261,8 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
 export function GameRanks({ games, teams, results, reload, userId, disabled, canDraw = false }) {
   const matches = useRows('matches', 'round')
   const [sel, setSel] = useState(null)
+  // แอดมิน/กรรมการหลายคนแก้แผนผังพร้อมกัน → เห็นการเปลี่ยนแปลงของกันและกันทันที
+  useRealtime(['matches', 'game_results'], () => { matches.reload(); reload() })
   if (!games.length) return <p className="text-sm text-slate-500">ยังไม่มีเกมในส่วนนี้ (เพิ่มได้ที่เมนู เกณฑ์การให้คะแนน)</p>
   // เกมที่จบ = ทุกสีมีอันดับแล้ว
   const isDone = (g) => teams.length > 0 && teams.every((t) => results.some((r) => r.game_id === g.id && r.team_id === t.id))
