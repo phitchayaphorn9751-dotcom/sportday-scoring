@@ -188,7 +188,7 @@ function Shell({ profile }) {
             <a key={k} href={`#/${k}`} className={`nav-item ${tab === k ? 'nav-on' : ''}`}>
               <Icon name={icon} />
               <span className="flex-1">{label}</span>
-              {k === 'settings' && pending > 0 && <span className={`count ${tab === k ? '!bg-white !text-[#c8102e]' : ''}`}>{pending}</span>}
+              {k === 'settings' && pending > 0 && <span className={`count ${tab === k ? '!bg-[#00040E] !text-[#5DF591]' : ''}`}>{pending}</span>}
             </a>
           ))}
         </nav>
