@@ -76,7 +76,15 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     run(() => persist(applyWinner(ms, m.id, cancel ? null : teamId)), cancel ? 'ยกเลิกผลคู่นี้แล้ว' : `${teamOf(teamId)?.name} ชนะ`)
   }
 
-  const byRank = (k) => teams.filter((t) => ranks.get(t.id) === k).map((t) => t.name)
+  const teamsAt = (k) => teams.filter((t) => ranks.get(t.id) === k)
+  // สีโปร่งจากสีของทีม (รองรับ #rrggbb / #rgb)
+  const tint = (hex, a) => {
+    const h = String(hex || '').replace('#', '')
+    const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
+    if (!/^[0-9a-fA-F]{6}$/.test(f)) return `rgba(148,163,184,${a})`
+    const n = parseInt(f, 16)
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`
+  }
   const emptySlots = ms.filter((m) => m.round === 1).reduce((n, m) => n + (m.team_a ? 0 : 1) + (!m.is_bye && !m.team_b ? 1 : 0), 0)
   const stale = ms.length > 0 && slotCount !== teams.length
 
@@ -199,15 +207,17 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             <div className="label mb-3">อันดับ</div>
             <div className="flex flex-col gap-2 text-sm">
               {[
-                ['🥇', 1, byRank(1)[0], 'bg-orange-100 text-orange-700'],
-                ['🥈', 2, byRank(2)[0], 'bg-blue-100 text-blue-700'],
-                ['🥉', 3, byRank(3)[0], 'bg-emerald-100 text-emerald-700'],
-                ['🏅', 4, byRank(3)[1], 'bg-emerald-100 text-emerald-700'],
-              ].map(([medal, n, name, cls]) => (
-                <div key={n} className={`flex items-center gap-2 rounded-xl px-3 py-2.5 font-bold ${name ? cls : 'bg-white text-slate-300 border border-dashed border-slate-200'}`}>
+                ['🥇', 1, teamsAt(1)[0]],
+                ['🥈', 2, teamsAt(2)[0]],
+                ['🥉', 3, teamsAt(3)[0]],
+                ['🏅', 4, teamsAt(3)[1]],
+              ].map(([medal, n, t]) => (
+                <div key={n} className={`flex items-center gap-2 rounded-xl px-3 py-2.5 font-bold ${t ? '' : 'bg-white text-slate-300 border border-dashed border-slate-200'}`}
+                  style={t ? { background: tint(t.color, 0.22), borderLeft: `5px solid ${t.color}`, boxShadow: `inset 0 0 0 1px ${tint(t.color, 0.35)}` } : undefined}>
                   <span className="text-lg leading-none">{medal}</span>
                   <span className="text-xs opacity-70">{n}</span>
-                  <span className="truncate">{name || 'ยังไม่มี'}</span>
+                  {t && <TeamDot team={t} />}
+                  <span className="truncate">{t?.name || 'ยังไม่มี'}</span>
                 </div>
               ))}
             </div>
