@@ -118,7 +118,7 @@ function CriteriaSheet({ section, teams, criteria, mine, userId, onSaved, disabl
         {teams.map((t) => (
           <button key={t.id} onClick={() => setTeamId(t.id)}
             className={`shrink-0 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold border transition ${
-              t.id === team.id ? 'bg-slate-900 text-white border-slate-900 shadow-md' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+              t.id === team.id ? 'bg-[#165b33] text-white border-[#2f8f57] shadow-md' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
             <TeamDot team={t} />{t.name}
             {isDone(t) && <span className={`text-xs ${t.id === team.id ? 'text-emerald-300' : 'text-emerald-600'}`}>✓</span>}
           </button>
