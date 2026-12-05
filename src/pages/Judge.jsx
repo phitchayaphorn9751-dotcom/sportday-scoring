@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase, useRows, fail, notify } from '../lib/supabase'
 import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { GameRanks } from './Bracket.jsx'
+import Bonus from './Bonus.jsx'
 
 /* ---------- ปุ่มตัวเลขให้คะแนน (กดง่าย ไม่ต้องพิมพ์) ---------- */
 function ScorePicker({ max, value, onChange, disabled }) {
@@ -176,7 +177,12 @@ export default function Judge({ profile }) {
 
   const locked = settings.rows[0]?.locked
   const disabled = Boolean(locked && !isAdmin)
-  const active = mySections.find((s) => s.id === tab) || mySections[0]
+  const onBonus = isAdmin && tab === 'bonus'
+  const active = onBonus ? null : (mySections.find((s) => s.id === tab) || mySections[0])
+  // โบนัส: สีที่ได้รับตอนนี้ (ใช้โชว์สถานะบนแท็บ)
+  const bonusMode = settings.rows[0]?.bonus_mode || 'auto'
+  const maxM = Math.max(0, ...teams.rows.map((x) => Number(x.member_count)))
+  const bonusCount = teams.rows.filter((x) => (bonusMode === 'manual' ? x.bonus_manual : maxM > 0 && Number(x.member_count) === maxM)).length
 
   if (!mySections.length) {
     return (
@@ -206,8 +212,15 @@ export default function Judge({ profile }) {
             </button>
           )
         })}
+        {isAdmin && (
+          <button onClick={() => setTab('bonus')} className={`seg-item shrink-0 ${onBonus ? 'seg-item-on' : ''}`}>
+            ⭐ โบนัส
+            <span className={`count ${bonusCount > 0 ? '!bg-emerald-500 !text-white' : ''}`}>{bonusCount > 0 ? '✓' : '–'}</span>
+          </button>
+        )}
       </div>
 
+      {onBonus && <Bonus onChanged={() => { teams.reload(); settings.reload() }} />}
       {active?.kind === 'criteria' && (
         <CriteriaSheet key={active.id} section={active} teams={teams.rows} criteria={criteria.rows} mine={mine}
           userId={profile.id} onSaved={loadMine} disabled={disabled} />
