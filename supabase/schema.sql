@@ -1,0 +1,283 @@
+-- =====================================================================
+-- ระบบให้คะแนนกีฬาสี — รันไฟล์นี้ทั้งไฟล์ใน Supabase > SQL Editor
+-- =====================================================================
+
+-- ---------- โปรไฟล์ผู้ใช้ (ผูกกับ Google login) ----------
+create table if not exists profiles (
+  id uuid primary key references auth.users on delete cascade,
+  email text,
+  full_name text,
+  avatar_url text,
+  display_name text,                       -- ชื่อที่แสดงในระบบ (แอดมินแก้ได้)
+  role text not null default 'pending' check (role in ('pending','judge','admin')),
+  created_at timestamptz not null default now()
+);
+
+-- คนแรกที่ล็อกอินจะเป็นแอดมินอัตโนมัติ คนถัดไปเป็น 'pending' รอแอดมินอนุมัติ
+create or replace function handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into profiles (id, email, full_name, avatar_url, display_name, role)
+  values (
+    new.id, new.email,
+    new.raw_user_meta_data->>'full_name',
+    new.raw_user_meta_data->>'avatar_url',
+    coalesce(new.raw_user_meta_data->>'full_name', new.email),
+    case when exists (select 1 from profiles where role = 'admin') then 'pending' else 'admin' end
+  );
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function handle_new_user();
+
+-- ---------- ตารางหลัก ----------
+create table if not exists teams (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  color text not null default '#64748b',
+  member_count int not null default 0,
+  bonus_manual boolean not null default false,   -- ติ๊กให้โบนัสเอง (ใช้ในโหมด manual)
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists games (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- อันดับของแต่ละสีในแต่ละเกม (1-4, ว่าง = ยังไม่แข่ง)
+create table if not exists game_results (
+  game_id uuid not null references games on delete cascade,
+  team_id uuid not null references teams on delete cascade,
+  rank int not null check (rank between 1 and 99),
+  updated_by uuid references profiles,
+  primary key (game_id, team_id)
+);
+
+-- หัวข้อประเมินของขบวน (parade) และสแตนด์ (stand)
+create table if not exists criteria (
+  id uuid primary key default gen_random_uuid(),
+  section text not null check (section in ('parade','stand')),
+  name text not null,
+  description text default '',
+  max_score numeric not null default 5 check (max_score > 0),
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- คะแนนของกรรมการแต่ละคน (1 กรรมการ x 1 สี x 1 หัวข้อ = 1 แถว)
+create table if not exists scores (
+  id uuid primary key default gen_random_uuid(),
+  judge_id uuid not null references profiles on delete cascade,
+  team_id uuid not null references teams on delete cascade,
+  criterion_id uuid not null references criteria on delete cascade,
+  score numeric not null check (score >= 0),
+  updated_at timestamptz not null default now(),
+  unique (judge_id, team_id, criterion_id)
+);
+
+-- สิทธิ์ของกรรมการ: 'parade' | 'stand' | 'game:<game_id>'
+create table if not exists judge_access (
+  judge_id uuid not null references profiles on delete cascade,
+  scope text not null,
+  primary key (judge_id, scope)
+);
+
+-- ตั้งค่ากลาง (มีแถวเดียว)
+create table if not exists settings (
+  id int primary key default 1 check (id = 1),
+  event_name text not null default 'กีฬาสี',
+  sport_weight numeric not null default 60,
+  parade_weight numeric not null default 20,
+  stand_weight numeric not null default 20,
+  rank_points jsonb not null default '{"1":15,"2":10,"3":5,"4":5}',
+  bonus_points numeric not null default 3,
+  bonus_mode text not null default 'auto' check (bonus_mode in ('auto','manual')), -- auto = ตามจำนวนสมาชิก
+  trim_extremes boolean not null default false,  -- ตัดคะแนนสูงสุด/ต่ำสุด (ต้องมีกรรมการ >= 5 คน)
+  locked boolean not null default false           -- ล็อกผล: กรรมการแก้ไม่ได้
+);
+insert into settings (id) values (1) on conflict do nothing;
+
+-- ตรวจว่าคะแนนไม่เกินคะแนนเต็มของหัวข้อ
+create or replace function check_score_max() returns trigger language plpgsql as $$
+begin
+  if new.score > (select max_score from criteria where id = new.criterion_id) then
+    raise exception 'คะแนนเกินคะแนนเต็มของหัวข้อนี้';
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists scores_check on scores;
+create trigger scores_check before insert or update on scores
+  for each row execute function check_score_max();
+
+-- ---------- ฟังก์ชันช่วยตรวจสิทธิ์ ----------
+create or replace function is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role = 'admin') $$;
+
+create or replace function is_judge() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role in ('judge','admin')) $$;
+
+create or replace function has_scope(s text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select is_admin() or (is_judge() and exists (
+    select 1 from judge_access where judge_id = auth.uid() and scope = s)) $$;
+
+create or replace function is_locked() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select locked from settings where id = 1), false) $$;
+
+-- ผู้ใช้ที่ 'pending' ตั้งชื่อของตัวเองได้ (ให้แอดมินรู้ว่าเป็นใคร)
+create or replace function set_my_name(n text) returns void
+language sql security definer set search_path = public as $$
+  update profiles set display_name = left(n, 80) where id = auth.uid() $$;
+
+-- ---------- Row Level Security ----------
+alter table profiles     enable row level security;
+alter table teams        enable row level security;
+alter table games        enable row level security;
+alter table game_results enable row level security;
+alter table criteria     enable row level security;
+alter table scores       enable row level security;
+alter table judge_access enable row level security;
+alter table settings     enable row level security;
+
+-- profiles: เห็นของตัวเอง / แอดมินเห็นและแก้ได้ทั้งหมด
+create policy profiles_read  on profiles for select using (id = auth.uid() or is_admin());
+create policy profiles_admin on profiles for update using (is_admin()) with check (is_admin());
+create policy profiles_del   on profiles for delete using (is_admin());
+
+-- ตารางข้อมูลอ้างอิง: กรรมการอ่านได้ แอดมินแก้ได้
+do $$
+declare t text;
+begin
+  foreach t in array array['teams','games','criteria','settings'] loop
+    execute format('create policy %I_read on %I for select using (is_judge())', t, t);
+    execute format('create policy %I_admin on %I for all using (is_admin()) with check (is_admin())', t, t);
+  end loop;
+end $$;
+
+-- judge_access: เห็นของตัวเอง แอดมินจัดการได้
+create policy access_read  on judge_access for select using (judge_id = auth.uid() or is_admin());
+create policy access_admin on judge_access for all using (is_admin()) with check (is_admin());
+
+-- scores: กรรมการเห็น/แก้เฉพาะของตัวเอง (ตามสิทธิ์ และเมื่อยังไม่ล็อก) แอดมินเห็นทั้งหมด
+create policy scores_read on scores for select using (judge_id = auth.uid() or is_admin());
+create policy scores_admin on scores for all using (is_admin()) with check (is_admin());
+create policy scores_ins on scores for insert with check (
+  judge_id = auth.uid() and not is_locked()
+  and has_scope((select section from criteria where id = criterion_id)));
+create policy scores_upd on scores for update
+  using (judge_id = auth.uid() and not is_locked())
+  with check (judge_id = auth.uid() and not is_locked()
+  and has_scope((select section from criteria where id = criterion_id)));
+
+-- game_results: กรรมการที่ได้สิทธิ์เกมนั้นกรอกอันดับได้
+create policy gr_read  on game_results for select using (is_judge());
+create policy gr_admin on game_results for all using (is_admin()) with check (is_admin());
+create policy gr_write on game_results for all
+  using (has_scope('game:' || game_id::text) and not is_locked())
+  with check (has_scope('game:' || game_id::text) and not is_locked());
+
+-- ---------- ข้อมูลเริ่มต้น (แอดมินแก้/ลบได้ในหลังบ้าน) ----------
+insert into criteria (section, name, description, max_score, sort_order) values
+ ('parade','ความสวยงาม','การแต่งกาย สีสัน องค์ประกอบ และความโดดเด่นของขบวน',5,1),
+ ('parade','ความคิดสร้างสรรค์','แนวคิด การออกแบบ และความแปลกใหม่ของขบวน',5,2),
+ ('parade','ความพร้อมเพรียง','การเดินขบวน ความเป็นระเบียบ และการประสานงานของสมาชิก',5,3),
+ ('parade','ความสอดคล้องกับธีม','การนำเสนอขบวนให้สอดคล้องกับธีมที่กำหนด',5,4),
+ ('stand','ความสวยงาม','สวยงาม',10,1),
+ ('stand','ความสะอาด','พื้นที่สแตนด์สะอาด ไม่มีขยะ การจัดวางสิ่งของ อุปกรณ์ และสัมภาระเป็นระเบียบ',5,2),
+ ('stand','ความเรียบร้อยหลังจบกิจกรรม','เก็บอุปกรณ์ ทำความสะอาด และคืนพื้นที่ให้อยู่ในสภาพเรียบร้อย',5,3);
+
+insert into teams (name, color, sort_order) values
+ ('สีแดง','#dc2626',1), ('สีน้ำเงิน','#2563eb',2), ('สีเขียว','#16a34a',3), ('สีเหลือง','#eab308',4);
+
+-- ---------- สิทธิ์ระดับตาราง (โปรเจกต์ Supabase ใหม่ไม่ให้อัตโนมัติ) ----------
+-- แถวข้อมูลยังถูกคุมด้วย RLS ด้านบน ให้เฉพาะผู้ที่ล็อกอินแล้ว (authenticated)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on all functions in schema public to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant execute on functions to authenticated;
+
+-- ===== Migration 2 (รวมไว้ให้ schema ครบในไฟล์เดียว) =====
+alter table scores add column if not exists note text;
+alter table teams  add column if not exists logo_url text;
+
+create table if not exists audit_log (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  actor_id uuid references profiles on delete set null,
+  action text not null,            -- INSERT | UPDATE | DELETE
+  entity text not null,            -- score | game | settings
+  team_name text,
+  label text,                      -- หัวข้อ/เกมที่แก้
+  old_value text,
+  new_value text
+);
+create index if not exists audit_log_created_idx on audit_log (created_at desc);
+alter table audit_log enable row level security;
+drop policy if exists audit_read on audit_log;
+create policy audit_read on audit_log for select using (is_admin());   -- แอดมินอ่านได้อย่างเดียว ไม่มีใครแก้/ลบได้
+grant select on audit_log to authenticated;
+
+-- บันทึกการเพิ่ม/แก้/ลบ คะแนนขบวน-สแตนด์
+create or replace function log_score() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r scores; t text; c text;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  if tg_op = 'UPDATE' and old.score = new.score and old.note is not distinct from new.note then return r; end if;
+  select name into t from teams where id = r.team_id;
+  select (case section when 'parade' then 'ขบวน' else 'สแตนด์' end) || ' · ' || name into c from criteria where id = r.criterion_id;
+  insert into audit_log (actor_id, action, entity, team_name, label, old_value, new_value)
+  values (auth.uid(), tg_op, 'score', t, c,
+          case when tg_op <> 'INSERT' then old.score::text end,
+          case when tg_op <> 'DELETE' then new.score::text end);
+  return r;
+end $$;
+drop trigger if exists scores_audit on scores;
+create trigger scores_audit after insert or update or delete on scores
+  for each row execute function log_score();
+
+-- บันทึกการแก้อันดับกีฬา
+create or replace function log_game_result() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r game_results; t text; g text;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  if tg_op = 'UPDATE' and old.rank = new.rank then return r; end if;
+  select name into t from teams where id = r.team_id;
+  select name into g from games where id = r.game_id;
+  insert into audit_log (actor_id, action, entity, team_name, label, old_value, new_value)
+  values (auth.uid(), tg_op, 'game', t, g,
+          case when tg_op <> 'INSERT' then 'ที่ ' || old.rank end,
+          case when tg_op <> 'DELETE' then 'ที่ ' || new.rank end);
+  return r;
+end $$;
+drop trigger if exists game_results_audit on game_results;
+create trigger game_results_audit after insert or update or delete on game_results
+  for each row execute function log_game_result();
+
+-- บันทึกการล็อกผล / แก้ตั้งค่า
+create or replace function log_settings() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.locked is distinct from new.locked then
+    insert into audit_log (actor_id, action, entity, label, old_value, new_value)
+    values (auth.uid(), 'UPDATE', 'settings', 'ล็อกผล', case when old.locked then 'ล็อก' else 'เปิด' end, case when new.locked then 'ล็อก' else 'เปิด' end);
+  elsif to_jsonb(old) <> to_jsonb(new) then
+    insert into audit_log (actor_id, action, entity, label) values (auth.uid(), 'UPDATE', 'settings', 'แก้ไขการตั้งค่า');
+  end if;
+  return new;
+end $$;
+drop trigger if exists settings_audit on settings;
+create trigger settings_audit after update on settings
+  for each row execute function log_settings();
