@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, useRows, useRealtime, fail, notify } from '../lib/supabase'
+import { supabase, useRows, useRealtime, fail, notify, confirmBox } from '../lib/supabase'
 import { computeStandings, fmt } from '../lib/scoring'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
@@ -17,7 +17,7 @@ function EditableTable({ table, rows, reload, columns, defaults, noun = 'รา�
     reload()
   }
   const del = async (r) => {
-    if (!confirm(`ลบ${noun} "${r.name}" ?\nข้อมูลคะแนนที่เกี่ยวข้องจะถูกลบด้วย`)) return
+    if (!(await confirmBox(`ลบ${noun} "${r.name}" ?\nข้อมูลคะแนนที่เกี่ยวข้องจะถูกลบด้วย`))) return
     if (fail((await supabase.from(table).delete().eq('id', r.id)).error)) return
     notify(`ลบ${noun} "${r.name}" แล้ว`)
     reload()
@@ -221,7 +221,7 @@ export function CriteriaPage() {
     sec.reload()
   }
   const delSection = async () => {
-    if (!confirm(`ลบส่วน "${current.name}" ?\nเกม หัวข้อประเมิน และคะแนนทั้งหมดในส่วนนี้จะถูกลบด้วย ย้อนกลับไม่ได้`)) return
+    if (!(await confirmBox(`ลบส่วน "${current.name}" ?\nเกม หัวข้อประเมิน และคะแนนทั้งหมดในส่วนนี้จะถูกลบด้วย ย้อนกลับไม่ได้`))) return
     if (fail((await supabase.from('sections').delete().eq('id', current.id)).error)) return
     notify(`ลบส่วน "${current.name}" แล้ว`)
     setSel(null); sec.reload(); games.reload(); crit.reload()
@@ -358,7 +358,7 @@ function General() {
   }
   const toggleLock = async () => {
     const next = !s.rows[0].locked
-    if (next && !confirm('ปิดรับคะแนน? กรรมการจะแก้ไขหรือบันทึกคะแนนไม่ได้อีก (แอดมินยังแก้ได้)')) return
+    if (next && !(await confirmBox('ปิดรับคะแนน? กรรมการจะแก้ไขหรือบันทึกคะแนนไม่ได้อีก (แอดมินยังแก้ได้)'))) return
     if (fail((await supabase.from('settings').update({ locked: next }).eq('id', 1)).error)) return
     notify(next ? '🔒 ปิดรับคะแนนแล้ว กรรมการแก้ไขไม่ได้' : '🔓 เปิดรับคะแนนอีกครั้งแล้ว', next ? 'info' : 'ok'); s.reload()
   }
@@ -400,7 +400,7 @@ function Users({ me }) {
   }
   const upd = async (j, patch, msg) => { if (!fail((await supabase.from('profiles').update(patch).eq('id', j.id)).error)) { notify(msg); p.reload() } }
   const remove = async (j, msg) => {
-    if (!confirm(`ลบ ${nameOf(j)} ออกจากระบบ?\nคะแนนที่เขาเคยให้จะถูกลบด้วย`)) return
+    if (!(await confirmBox(`ลบ ${nameOf(j)} ออกจากระบบ?\nคะแนนที่เขาเคยให้จะถูกลบด้วย`))) return
     if (!fail((await supabase.from('profiles').delete().eq('id', j.id)).error)) { notify(msg); p.reload() }
   }
   const scopes = [

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { supabase, useRows, fail, notify } from '../lib/supabase'
+import { supabase, useRows, fail, notify, confirmBox } from '../lib/supabase'
 import { TeamDot } from '../Team.jsx'
 import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
 
@@ -48,20 +48,20 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     return syncRanks(fresh)
   }
 
-  const drawAll = () => {
+  const drawAll = async () => {
     if (teams.length < 2) return notify('ต้องมีอย่างน้อย 2 สีถึงจะจับคู่ได้', 'err')
-    if (ms.length && !confirm(`สุ่มใหม่จะล้างแผนผังและอันดับของ "${game.name}" ต้องการสุ่มใหม่หรือไม่?`)) return
+    if (ms.length && !(await confirmBox(`สุ่มใหม่จะล้างแผนผังและอันดับของ "${game.name}" ต้องการสุ่มใหม่หรือไม่?`))) return
     run(() => replaceAll(buildBracket(game.id, teamIds)), `สุ่มจับคู่ "${game.name}" ใหม่ทั้งหมดแล้ว`)
   }
-  const drawEmpty = () => {
+  const drawEmpty = async () => {
     if (teams.length < 2) return notify('ต้องมีอย่างน้อย 2 สีถึงจะจับคู่ได้', 'err')
-    if (ms.length && !confirm(`ล้างแผนผังและอันดับของ "${game.name}" เพื่อจับคู่เองใหม่หรือไม่?`)) return
+    if (ms.length && !(await confirmBox(`ล้างแผนผังและอันดับของ "${game.name}" เพื่อจับคู่เองใหม่หรือไม่?`))) return
     run(async () => { const ok = await replaceAll(emptyBracket(game.id, teams.length)); if (ok) setEditing(true); return ok },
       'สร้างแผนผังเปล่าแล้ว เลือกสีใส่แต่ละช่องได้เลย')
   }
   const fillEmpty = () => run(() => persist(fillRandom(ms, teamIds)), 'สุ่มเติมเฉพาะช่องที่ว่างแล้ว')
-  const clear = () => {
-    if (!confirm(`ล้างแผนผังและอันดับของ "${game.name}" ?`)) return
+  const clear = async () => {
+    if (!(await confirmBox(`ล้างแผนผังและอันดับของ "${game.name}" ?`))) return
     run(async () => {
       if (fail((await supabase.from('matches').delete().eq('game_id', game.id)).error)) return false
       setEditing(false)

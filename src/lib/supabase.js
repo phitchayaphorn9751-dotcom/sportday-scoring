@@ -16,6 +16,10 @@ export const signInGoogle = () =>
 export const notify = (msg, type = 'ok') =>
   window.dispatchEvent(new CustomEvent('toast', { detail: { msg, type } }))
 
+/** กล่องยืนยันกลางจอ (แทน confirm ของเบราว์เซอร์) คืน Promise<boolean> */
+export const confirmBox = (msg, okLabel = 'ยืนยัน') =>
+  new Promise((resolve) => window.dispatchEvent(new CustomEvent('confirmbox', { detail: { msg, okLabel, resolve } })))
+
 /** แจ้ง error ถ้ามี (คืน true เมื่อมี error) */
 export const fail = (error) => {
   if (error) { notify(error.message, 'err'); return true }
