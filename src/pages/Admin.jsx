@@ -87,9 +87,11 @@ export function Dashboard() {
   const scores = useRows('scores', 'updated_at')
   const settings = useRows('settings', 'id')
   const judges = useRows('profiles', 'created_at')
+  const access = useRows('judge_access', 'judge_id')
+  const matches = useRows('matches', 'round')
   const [show, setShow] = useState(false) // ซ่อนผู้ชนะ/แท่งอันดับไว้ก่อน กดปุ่มเพื่อดู
   const [live, setLive] = useState(false)
-  const all = [teams, sections, games, results, criteria, scores, settings, judges]
+  const all = [teams, sections, games, results, criteria, scores, settings, judges, access, matches]
   const refresh = () => all.forEach((x) => x.reload())
   useRealtime(['scores', 'game_results', 'matches', 'teams', 'games', 'criteria', 'sections', 'settings', 'profiles'], () => { refresh(); setLive(true) })
   useEffect(() => { const t = setTimeout(() => setLive(true), 1200); return () => clearTimeout(t) }, [])
@@ -102,6 +104,27 @@ export function Dashboard() {
   const top = Math.max(1, ...standings.map((r) => r.total))
   const judgeRows = judges.rows.filter((j) => j.role !== 'pending')
   const critSections = sections.rows.filter((x) => x.kind === 'criteria')
+  // ความคืบหน้าของแต่ละส่วน: [หัวข้อสถานะ, โทนสี, รายละเอียด, รายการย่อย]
+  const progressOf = (x) => {
+    if (x.kind === 'criteria') {
+      const cs = criteria.rows.filter((c) => c.section_id === x.id)
+      const J = new Set(access.rows.filter((a) => a.scope === `section:${x.id}`).map((a) => a.judge_id))
+      scores.rows.forEach((sc) => { if (cs.some((c) => c.id === sc.criterion_id)) J.add(sc.judge_id) })
+      const any = scores.rows.some((sc) => cs.some((c) => c.id === sc.criterion_id))
+      const teamDone = teams.rows.filter((t) => J.size > 0 && cs.length > 0 && [...J].every((j) => cs.every((c) => scores.rows.some((sc) => sc.judge_id === j && sc.team_id === t.id && sc.criterion_id === c.id)))).length
+      const full = any && teams.rows.length > 0 && teamDone === teams.rows.length
+      return [full ? 'ให้คะแนนแล้ว' : any ? 'กำลังให้คะแนน' : 'ยังไม่เริ่ม', full ? 'green' : any ? 'orange' : 'slate',
+        any ? `กรรมการ ${J.size} คน · ครบ ${teamDone}/${teams.rows.length} ทีม` : 'ยังไม่มีคะแนน', null]
+    }
+    const gs = games.rows.filter((g) => g.section_id === x.id)
+    const doneIds = gs.filter((g) => teams.rows.length > 0 && teams.rows.every((t) => results.rows.some((r) => r.game_id === g.id && r.team_id === t.id))).map((g) => g.id)
+    const started = gs.some((g) => matches.rows.some((m) => m.game_id === g.id) || results.rows.some((r) => r.game_id === g.id))
+    const curIdx = gs.findIndex((g) => !doneIds.includes(g.id))
+    const full = gs.length > 0 && curIdx === -1
+    return [full ? 'จบทุกเกมแล้ว' : started && curIdx >= 0 ? `กำลังเล่นเกมที่ ${curIdx + 1}` : 'ยังไม่เริ่ม', full ? 'green' : started ? 'orange' : 'slate',
+      gs.length ? (full ? `ครบ ${gs.length} เกม` : `${gs[curIdx]?.name || ''} · จบแล้ว ${doneIds.length}/${gs.length} เกม`) : 'ยังไม่มีเกม',
+      gs.map((g, i) => ({ id: g.id, name: g.name, done: doneIds.includes(g.id), cur: i === curIdx && started }))]
+  }
   const weightSum = sections.rows.reduce((a, x) => a + Number(x.weight), 0)
 
   return (
@@ -160,7 +183,7 @@ export function Dashboard() {
               <tr key={r.team.id} className="border-b border-slate-100 last:border-0">
                 <td className="p-4 font-semibold"><div className="flex items-center gap-2"><TeamDot team={r.team} />{r.team.name}</div></td>
                 {r.parts.map((p) => (
-                  <td key={p.section.id} className="p-4 text-right">{fmt(p.pct)} <span className="text-xs text-slate-400">({fmt(p.raw)}/{p.max})</span></td>
+                  <td key={p.section.id} className="p-4 text-right font-semibold">{fmt(p.pct)}</td>
                 ))}
                 <td className="p-4 text-right">{r.bonus ? <span className="pill pill-green">+{fmt(r.bonus)}</span> : '–'} <span className="text-xs text-slate-400">({r.team.member_count} คน)</span></td>
                 {show && <td className="p-4 text-right font-black text-xl text-orange-600">{fmt(r.total)}</td>}
@@ -172,9 +195,40 @@ export function Dashboard() {
         </table>
       </div>
 
+      {sections.rows.length > 0 && (
+        <div>
+          <H sub="สถานะการให้คะแนนของแต่ละส่วน อัปเดตอัตโนมัติ">ความคืบหน้าการให้คะแนน</H>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {sections.rows.map((x) => {
+              const [label, tone, detail, items] = progressOf(x)
+              const ring = tone === 'green' ? 'border-emerald-500/60' : tone === 'orange' ? 'border-orange-400/60' : 'border-slate-200'
+              return (
+                <div key={x.id} className={`card p-5 border-2 ${ring}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-extrabold text-lg">{x.name}</div>
+                    <span className="text-xs font-bold text-slate-400">{fmt(x.weight)}%</span>
+                  </div>
+                  <div className="mt-3"><span className={`pill ${tone === 'green' ? 'pill-green' : tone === 'orange' ? 'pill-orange' : 'pill-slate'}`}>{tone === 'green' ? '✓ ' : ''}{label}</span></div>
+                  <div className="mt-2 text-sm text-slate-500">{detail}</div>
+                  {items && items.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {items.map((g, i) => (
+                        <span key={g.id} className={`rounded-full border px-2.5 py-1 text-xs font-bold ${g.done ? 'bg-emerald-500 border-emerald-500 text-white' : g.cur ? 'border-orange-400 text-orange-600' : 'border-slate-200 text-slate-400'}`}>
+                          {i + 1}. {g.name}{g.done ? ' ✓' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {critSections.length > 0 && (
         <div>
-          <H sub="กรรมการแต่ละคนให้คะแนนครบทุกทีมสีในแต่ละส่วนหรือยัง (สีเต็ม = ครบ · ขอบสี = ให้บางหัวข้อ · ขอบเทา = ยังไม่ให้ · ชี้เมาส์ดูชื่อทีม)">ความคืบหน้ากรรมการ</H>
+          <H sub="รายละเอียดรายกรรมการ: ตัวเลขต่อทีม = หัวข้อที่ให้แล้ว/ทั้งหมด (สีเต็ม = ครบ · ขอบสี = บางหัวข้อ · ขอบเทา = ยังไม่ให้ · ชี้เมาส์ดูชื่อทีม)">ความคืบหน้ารายกรรมการ</H>
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left border-b border-slate-200"><th className="label p-4">กรรมการ</th>{critSections.map((x) => <th key={x.id} className="label p-4">{x.name}</th>)}</tr></thead>

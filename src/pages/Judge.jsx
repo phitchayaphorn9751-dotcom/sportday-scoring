@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, useRows, fail, notify } from '../lib/supabase'
-import { TeamDot } from '../Team.jsx'
+import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { GameRanks } from './Bracket.jsx'
 
 /* ---------- ปุ่มตัวเลขให้คะแนน (กดง่าย ไม่ต้องพิมพ์) ---------- */
@@ -68,14 +68,17 @@ function TeamForm({ team, criteria, mine, userId, onSaved, onNext, disabled }) {
   }
 
   return (
-    <div className="card p-5 sm:p-6" style={{ borderTop: `5px solid ${team.color}` }}>
-      <div className="flex items-center gap-3">
-        <TeamDot team={team} size={14} />
-        <div className="text-xl font-extrabold">{team.name}</div>
-        <span className={`pill ml-auto ${filled === criteria.length ? 'pill-green' : 'pill-orange'}`}>{filled}/{criteria.length} หัวข้อ</span>
+    <div className="card overflow-hidden" style={{ border: `2px solid ${team.color}` }}>
+      <div className="flex items-center gap-3 px-5 sm:px-6 py-4" style={{ background: team.color, color: inkOn(team.color) }}>
+        {team.logo_url && <TeamDot team={team} size={16} />}
+        <div className="text-2xl font-extrabold tracking-tight">{team.name}</div>
+        <span className="ml-auto rounded-full px-3 py-1 text-xs font-extrabold" style={{ background: inkOn(team.color) === '#fff' ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.14)' }}>
+          {filled === criteria.length ? '✓ ครบ ' : ''}{filled}/{criteria.length} หัวข้อ
+        </span>
       </div>
+      <div className="p-5 sm:p-6">
 
-      <div className="mt-5 space-y-6">
+      <div className="space-y-6">
         {criteria.map((c) => (
           <div key={c.id}>
             <div className="flex items-baseline justify-between gap-3">
@@ -99,6 +102,7 @@ function TeamForm({ team, criteria, mine, userId, onSaved, onNext, disabled }) {
         <div className="text-sm">รวม <b className="text-lg">{total}</b> / {max}</div>
         <button className="btn-dark px-6" disabled={disabled} onClick={save}>{saved ? '✓ บันทึกแล้ว' : 'บันทึกคะแนน'}</button>
       </div>
+      </div>
     </div>
   )
 }
@@ -117,10 +121,13 @@ function CriteriaSheet({ section, teams, criteria, mine, userId, onSaved, disabl
       <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
         {teams.map((t) => (
           <button key={t.id} onClick={() => setTeamId(t.id)}
-            className={`shrink-0 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold border transition ${
-              t.id === team.id ? 'bg-orange-500 border-orange-500 shadow-md shadow-orange-500/30' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-            <TeamDot team={t} />{t.name}
-            {isDone(t) && <span className={`text-xs ${t.id === team.id ? 'text-emerald-300' : 'text-emerald-600'}`}>✓</span>}
+            style={t.id === team.id
+              ? { background: t.color, borderColor: t.color, color: inkOn(t.color), boxShadow: `0 6px 16px ${tint(t.color, 0.4)}` }
+              : { borderColor: tint(t.color, 0.6) }}
+            className={`shrink-0 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-extrabold border-2 transition ${
+              t.id === team.id ? '' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
+            {t.id !== team.id && <TeamDot team={t} />}{t.name}
+            {isDone(t) && <span className="text-xs">✓</span>}
           </button>
         ))}
       </div>
