@@ -104,59 +104,84 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
         </p>
       ) : (
         <>
-          <div className="mt-4 flex gap-5 overflow-x-auto pb-2">
-            {Array.from({ length: R }, (_, i) => i + 1).map((r) => (
-              <div key={r} className="min-w-60 flex flex-col">
-                <div className="label mb-2">{roundName(r, R)}</div>
-                <div className="flex-1 flex flex-col justify-around gap-3">
-                  {ms.filter((m) => m.round === r).map((m) => (
-                    <div key={m.id} className="rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100 bg-white">
-                      {['team_a', 'team_b'].map((key) => {
-                        const tid = m[key]
-                        const t = teamOf(tid)
-                        // โหมดจับคู่เอง: รอบ 1 เลือกสีด้วย dropdown (ช่องบายไม่ต้องมีคู่)
-                        if (editing && r === 1 && canDraw) {
-                          if (key === 'team_b' && m.is_bye) return <div key={key} className="px-3 py-2.5 text-sm font-semibold text-slate-300">บาย (ผ่านเข้ารอบ)</div>
-                          return (
-                            <select key={key} disabled={busy} className="w-full px-3 py-2.5 text-sm font-bold bg-white outline-none" value={tid || ''}
-                              onChange={(e) => place(m, key, e.target.value)}>
-                              <option value="">— เลือกสี —</option>
-                              {teams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                            </select>
-                          )
-                        }
-                        // รอบถัดไปที่ยังว่าง: เลือกผู้ชนะของคู่ก่อนหน้าได้จากช่องนี้เลย (ตัวเลือก = สองสีที่แข่งกัน)
-        if (r > 1 && !tid && !disabled) {
-          const feed = ms.find((x) => x.round === r - 1 && x.slot === 2 * m.slot + (key === 'team_b' ? 1 : 0))
-          if (feed && !feed.is_bye && feed.team_a && feed.team_b) {
-            return (
-              <select key={key} disabled={busy} className="w-full px-3 py-2.5 text-sm font-bold bg-orange-50 text-orange-700 outline-none cursor-pointer" value=""
-                onChange={(e) => e.target.value && pick(feed, e.target.value)}>
-                <option value="">เลือกผู้ชนะ…</option>
-                <option value={feed.team_a}>{teamOf(feed.team_a)?.name}</option>
-                <option value={feed.team_b}>{teamOf(feed.team_b)?.name}</option>
-              </select>
-            )
-          }
-        }
-        const won = m.winner && m.winner === tid
-                        const lost = m.winner && m.winner !== tid && !m.is_bye
-                        const can = !disabled && !m.is_bye && m.team_a && m.team_b
-                        return (
-                          <button key={key} type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)}
-                            className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm font-bold text-left transition ${
-                              won ? 'bg-orange-500 text-white' : lost ? 'text-slate-300' : 'text-slate-700'} ${can && !won ? 'hover:bg-orange-50' : ''}`}>
-                            {t
-                              ? <><TeamDot team={t} /><span className="flex-1 truncate">{t.name}</span>{won && <span>✓</span>}</>
-                              : <span className="text-slate-300 font-semibold">{key === 'team_b' && m.is_bye ? 'บาย (ผ่านเข้ารอบ)' : r === 1 ? 'ยังไม่ได้เลือกสี' : 'รอผลรอบก่อนหน้า'}</span>}
-                          </button>
-                        )
-                      })}
+          {/* แผนผังแนวต้นไม้: ผู้ชนะอยู่บนสุด ลงมาเป็นคู่ชิง และสีรอบแรกอยู่ล่างสุด กดชื่อสีเพื่อเลือกให้ชนะ/ขึ้นไปรอบถัดไป */}
+          <div className="mt-4 overflow-x-auto pb-2">
+            <div style={{ minWidth: `${2 ** R * 6.5}rem` }}>
+              {(() => {
+                const N = 2 ** R
+                const final = ms.find((m) => m.round === R && m.slot === 0)
+                const champ = teamOf(final?.winner)
+                const Oval = ({ m, key2 }) => {
+                  const tid = m[key2]
+                  const t = teamOf(tid)
+                  if (m.round === 1 && editing && canDraw) {
+                    if (key2 === 'team_b' && m.is_bye) return <div className="text-xs font-semibold text-slate-300 text-center py-2">บาย</div>
+                    return (
+                      <select disabled={busy} className="w-full rounded-full border border-slate-300 px-3 py-2 text-sm font-bold bg-white outline-none" value={tid || ''}
+                        onChange={(e) => place(m, key2, e.target.value)}>
+                        <option value="">— เลือกสี —</option>
+                        {teams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                      </select>
+                    )
+                  }
+                  const won = m.winner && m.winner === tid
+                  const lost = m.winner && m.winner !== tid && !m.is_bye
+                  const can = !disabled && !m.is_bye && m.team_a && m.team_b
+                  return (
+                    <button type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)}
+                      className={`w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-bold transition ${
+                        won ? 'bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-500/30'
+                          : t ? `bg-white ${lost ? 'border-slate-200 text-slate-300' : 'border-slate-300 text-slate-700'} ${can ? 'hover:border-orange-400 hover:bg-orange-50' : ''}`
+                          : 'border-dashed border-slate-200 text-slate-300 bg-white'}`}>
+                      {t ? <><TeamDot team={t} /><span className="truncate">{t.name}</span></> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
+                    </button>
+                  )
+                }
+                const Cell = ({ span, children }) => (
+                  <div style={{ gridColumn: `span ${span}` }} className="flex justify-center px-1.5"><div className="w-full max-w-40">{children}</div></div>
+                )
+                // เส้นเชื่อมจากช่องแม่ลงไปหาสองช่องลูก
+                const Link = ({ span }) => (
+                  <div style={{ gridColumn: `span ${span}` }} className="relative h-6">
+                    <div className="absolute left-1/2 top-0 h-1/2 border-l-2 border-slate-300" />
+                    <div className="absolute left-1/4 right-1/4 top-1/2 border-t-2 border-slate-300" />
+                    <div className="absolute left-1/4 top-1/2 bottom-0 border-l-2 border-slate-300" />
+                    <div className="absolute left-3/4 top-1/2 bottom-0 border-l-2 border-slate-300" />
+                  </div>
+                )
+                const grid = { gridTemplateColumns: `repeat(${N}, minmax(0, 1fr))` }
+                return (
+                  <>
+                    <div className="label mb-1.5 text-center">ผู้ชนะเลิศ</div>
+                    <div className="grid" style={grid}>
+                      <Cell span={N}>
+                        <div className={`w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2.5 text-sm font-extrabold ${
+                          champ ? 'bg-amber-400 border-amber-400 text-amber-950 shadow-md' : 'border-dashed border-slate-200 text-slate-300'}`}>
+                          {champ ? <>🏆<TeamDot team={champ} /><span className="truncate">{champ.name}</span></> : <span className="text-xs font-semibold">รอผลชิงชนะเลิศ</span>}
+                        </div>
+                      </Cell>
                     </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+                    {Array.from({ length: R }, (_, i) => R - i).map((r) => {
+                      const level = ms.filter((m) => m.round === r)
+                      const span = N / 2 ** (R - r + 1)
+                      return (
+                        <div key={r}>
+                          <div className="grid" style={grid}>
+                            {level.map((m) => <Link key={m.id} span={span * 2} />)}
+                          </div>
+                          <div className="label my-1.5 text-center">{roundName(r, R)}</div>
+                          <div className="grid" style={grid}>
+                            {level.flatMap((m) => ['team_a', 'team_b'].map((k) => (
+                              <Cell key={m.id + k} span={span}><Oval m={m} key2={k} /></Cell>
+                            )))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </>
+                )
+              })()}
+            </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
             {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : 'กดที่ชื่อสีของผู้ชนะในแต่ละคู่ (กดซ้ำเพื่อยกเลิก) · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
