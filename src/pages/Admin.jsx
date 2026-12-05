@@ -185,8 +185,8 @@ function Games({ userId }) {
         <EditableTable table="games" rows={g.rows} reload={g.reload} defaults={{ name: 'เกมใหม่' }} columns={[{ key: 'name', label: 'ชื่อเกม' }]} />
       </div>
       <div>
-        <H sub="เลือกอันดับของแต่ละสีในแต่ละเกม ระบบแปลงเป็นคะแนนตามที่ตั้งค่าไว้">กรอกผลการแข่งขัน</H>
-        <GameRanks games={g.rows} teams={t.rows} results={r.rows} reload={r.reload} userId={userId} />
+        <H sub="สุ่มจับคู่ → กดผู้ชนะแต่ละคู่ ระบบสรุปอันดับและแปลงเป็นคะแนนให้เอง (หรือกรอกอันดับเองก็ได้)">แผนผังและผลการแข่งขัน</H>
+        <GameRanks games={g.rows} teams={t.rows} results={r.rows} reload={r.reload} userId={userId} canDraw />
       </div>
     </div>
   )

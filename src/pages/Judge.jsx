@@ -2,9 +2,129 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase, useRows, fail } from '../lib/supabase'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
+import { buildBracket, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
+
+
+/* ---------- แผนผังแข่ง + สุ่มจับคู่ ---------- */
+function Bracket({ game, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
+  const [busy, setBusy] = useState(false)
+  const ms = useMemo(() => matches.filter((m) => m.game_id === game.id).sort((a, b) => a.round - b.round || a.slot - b.slot), [matches, game.id])
+  const R = ms.length ? Math.max(...ms.map((m) => m.round)) : 0
+  const name = (id) => teams.find((t) => t.id === id)
+  const ranks = useMemo(() => ranksFrom(ms), [ms])
+
+  // เขียนอันดับที่ได้จากแผนผังลงตารางผลกีฬา (แผนผังเป็นต้นทางของเกมนี้)
+  const syncRanks = async (list) => {
+    const r = ranksFrom(list)
+    if (r.size) {
+      const rows = [...r].map(([team_id, rank]) => ({ game_id: game.id, team_id, rank, updated_by: userId }))
+      if (fail((await supabase.from('game_results').upsert(rows)).error)) return
+    }
+    let q = supabase.from('game_results').delete().eq('game_id', game.id)
+    if (r.size) q = q.not('team_id', 'in', `(${[...r.keys()].join(',')})`)
+    fail((await q).error)
+  }
+
+  const draw = async () => {
+    if (teams.length < 2) return alert('ต้องมีอย่างน้อย 2 สี')
+    if (ms.length && !confirm(`สุ่มใหม่จะล้างแผนผังและอันดับของ "${game.name}" ต้องการสุ่มใหม่หรือไม่?`)) return
+    setBusy(true)
+    try {
+      if (fail((await supabase.from('matches').delete().eq('game_id', game.id)).error)) return
+      const fresh = buildBracket(game.id, teams.map((t) => t.id))
+      if (fail((await supabase.from('matches').insert(fresh)).error)) return
+      await syncRanks(fresh)
+    } finally { setBusy(false); reloadMatches(); reloadResults() }
+  }
+
+  const clear = async () => {
+    if (!confirm(`ล้างแผนผังและอันดับของ "${game.name}" ?`)) return
+    setBusy(true)
+    try {
+      if (fail((await supabase.from('matches').delete().eq('game_id', game.id)).error)) return
+      fail((await supabase.from('game_results').delete().eq('game_id', game.id)).error)
+    } finally { setBusy(false); reloadMatches(); reloadResults() }
+  }
+
+  const pick = async (m, teamId) => {
+    if (disabled || busy || !m.team_a || !m.team_b) return
+    setBusy(true)
+    try {
+      const next = applyWinner(ms, m.id, m.winner === teamId ? null : teamId)
+      const changed = next.filter((n) => { const o = ms.find((x) => x.id === n.id); return o.winner !== n.winner || o.team_a !== n.team_a || o.team_b !== n.team_b })
+      if (changed.length && fail((await supabase.from('matches').upsert(changed)).error)) return
+      await syncRanks(next)
+    } finally { setBusy(false); reloadMatches(); reloadResults() }
+  }
+
+  const byRank = (k) => teams.filter((t) => ranks.get(t.id) === k).map((t) => t.name)
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="font-bold text-lg">{game.name}</div>
+        {ms.length > 0 && <span className="pill pill-slate">{teams.length} สี · {R} รอบ</span>}
+        {canDraw && (
+          <div className="ml-auto flex gap-2">
+            {ms.length > 0 && <button className="btn-danger" disabled={busy} onClick={clear}>ล้างแผนผัง</button>}
+            <button className="btn-dark" disabled={busy || disabled} onClick={draw}>🎲 {ms.length ? 'สุ่มจับคู่ใหม่' : 'สุ่มจับคู่'}</button>
+          </div>
+        )}
+      </div>
+
+      {!ms.length ? (
+        <p className="text-sm text-slate-500 mt-3">
+          {canDraw ? 'ยังไม่ได้สุ่มจับคู่ กด "สุ่มจับคู่" เพื่อจับสลากว่าสีไหนแข่งกับสีไหน' : 'แอดมินยังไม่ได้สุ่มจับคู่ของเกมนี้'}
+        </p>
+      ) : (
+        <>
+          <div className="mt-4 flex gap-5 overflow-x-auto pb-2">
+            {Array.from({ length: R }, (_, i) => i + 1).map((r) => (
+              <div key={r} className="min-w-56 flex flex-col">
+                <div className="label mb-2">{roundName(r, R)}</div>
+                <div className="flex-1 flex flex-col justify-around gap-3">
+                  {ms.filter((m) => m.round === r).map((m) => {
+                    const bye = r === 1 && m.team_a && !m.team_b
+                    const row = (tid) => {
+                      const t = name(tid)
+                      const won = m.winner && m.winner === tid
+                      const lost = m.winner && m.winner !== tid && !bye
+                      const can = !disabled && !bye && m.team_a && m.team_b
+                      return (
+                        <button key={tid || Math.random()} type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)}
+                          className={`w-full flex items-center gap-2 px-3 py-2.5 text-sm font-bold text-left transition ${
+                            won ? 'bg-orange-500 text-white' : lost ? 'text-slate-300' : 'text-slate-700'} ${can && !won ? 'hover:bg-orange-50' : ''}`}>
+                          {t ? <><TeamDot team={t} /><span className="flex-1 truncate">{t.name}</span>{won && <span>✓</span>}</> : <span className="text-slate-300 font-semibold">{bye ? 'บาย (ผ่านเข้ารอบ)' : 'รอผลรอบก่อนหน้า'}</span>}
+                        </button>
+                      )
+                    }
+                    return (
+                      <div key={m.id} className="rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100 bg-white">
+                        {row(m.team_a)}{row(m.team_b)}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400 mt-1">{disabled ? '' : 'กดที่ชื่อสีของผู้ชนะในแต่ละคู่ (กดซ้ำเพื่อยกเลิก) · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ</p>
+          {ranks.size > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2 text-sm">
+              {byRank(1).length > 0 && <span className="pill pill-orange">🏆 ที่ 1: {byRank(1).join(', ')}</span>}
+              {byRank(2).length > 0 && <span className="pill pill-blue">ที่ 2: {byRank(2).join(', ')}</span>}
+              {byRank(3).length > 0 && <span className="pill pill-green">ที่ 3–4: {byRank(3).join(', ')}</span>}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
 
 /* ---------- กรอกอันดับแต่ละเกม (ใช้ทั้งหน้ากรรมการและหน้าแอดมิน) ---------- */
-export function GameRanks({ games, teams, results, reload, userId, disabled }) {
+export function GameRanks({ games, teams, results, reload, userId, disabled, canDraw = false }) {
+  const matches = useRows('matches', 'round')
   const setRank = async (gameId, teamId, v) => {
     const { error } = v === ''
       ? await supabase.from('game_results').delete().match({ game_id: gameId, team_id: teamId })
@@ -16,7 +136,11 @@ export function GameRanks({ games, teams, results, reload, userId, disabled }) {
     <div className="space-y-3">
       {games.map((g) => (
         <div key={g.id} className="card p-5">
-          <div className="font-bold">{g.name}</div>
+          <Bracket game={g} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
+            userId={userId} canDraw={canDraw} disabled={disabled} />
+          <details className="mt-4">
+            <summary className="text-sm font-bold text-slate-500 cursor-pointer select-none">กรอกอันดับเอง (ไม่ใช้แผนผัง)</summary>
+            <p className="text-xs text-slate-400 mt-1">ถ้าเกมนี้มีแผนผัง การกดผู้ชนะในแผนผังครั้งถัดไปจะเขียนทับอันดับที่กรอกเอง</p>
           <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
             {teams.map((t) => {
               const r = results.find((x) => x.game_id === g.id && x.team_id === t.id)
@@ -31,6 +155,7 @@ export function GameRanks({ games, teams, results, reload, userId, disabled }) {
               )
             })}
           </div>
+          </details>
         </div>
       ))}
     </div>
@@ -230,7 +355,7 @@ export default function Judge({ profile }) {
         {lockBanner}
         <button className="flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-slate-900 mb-4" onClick={() => setView(null)}>← กลับหน้าภารกิจ</button>
         <h2 className="text-2xl font-extrabold mb-4">บันทึกผลกีฬา</h2>
-        <GameRanks games={myGames} teams={teams.rows} results={results.rows} reload={results.reload} userId={profile.id} disabled={disabled} />
+        <GameRanks games={myGames} teams={teams.rows} results={results.rows} reload={results.reload} userId={profile.id} disabled={disabled} canDraw={isAdmin} />
       </>
     )
   }
