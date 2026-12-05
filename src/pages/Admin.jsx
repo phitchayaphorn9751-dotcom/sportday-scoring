@@ -174,7 +174,7 @@ export function Dashboard() {
 
       {critSections.length > 0 && (
         <div>
-          <H sub="กรรมการแต่ละคนให้คะแนนครบทุกทีมสีในแต่ละส่วนหรือยัง (✓ เต็มสี = ครบ · ขอบสี = ให้บางหัวข้อ · ขอบเทา = ยังไม่ให้)">ความคืบหน้ากรรมการ</H>
+          <H sub="กรรมการแต่ละคนให้คะแนนครบทุกทีมสีในแต่ละส่วนหรือยัง (สีเต็ม = ครบ · ขอบสี = ให้บางหัวข้อ · ขอบเทา = ยังไม่ให้ · ชี้เมาส์ดูชื่อทีม)">ความคืบหน้ากรรมการ</H>
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left border-b border-slate-200"><th className="label p-4">กรรมการ</th>{critSections.map((x) => <th key={x.id} className="label p-4">{x.name}</th>)}</tr></thead>
@@ -195,9 +195,9 @@ export function Dashboard() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {per.map(({ t, n, done }) => (
                               <span key={t.id} title={`${t.name}: ${n}/${cs.length} หัวข้อ`}
-                                className={`inline-flex items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-xs font-bold ${!done && n === 0 ? 'border-slate-200 text-slate-400' : !done ? 'text-slate-700' : ''}`}
+                                className={`inline-flex items-center justify-center rounded-full border-2 min-w-12 px-2.5 py-1 text-xs font-extrabold tabular-nums ${!done && n === 0 ? 'border-slate-200 text-slate-400' : !done ? 'text-slate-700' : ''}`}
                                 style={done ? { background: t.color, borderColor: t.color, color: inkOn(t.color) } : n > 0 ? { borderColor: t.color } : undefined}>
-                                {done ? '✓' : <TeamDot team={t} size={4} />}{t.name}{!done && n > 0 && <span className="opacity-70">{n}/{cs.length}</span>}
+                                {n}/{cs.length}
                               </span>
                             ))}
                           </div>
