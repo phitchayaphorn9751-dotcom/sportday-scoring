@@ -69,6 +69,15 @@ const H = ({ children, sub }) => (
 /* ====================================================================
    1) DASHBOARD
    ==================================================================== */
+// สีตัวอักษรบนพื้นสีทีม (เข้ม/ขาว ตามความสว่าง)
+const inkOn = (hex) => {
+  const h = String(hex || '').replace('#', '')
+  const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
+  if (!/^[0-9a-fA-F]{6}$/.test(f)) return '#fff'
+  const n = parseInt(f, 16)
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62 ? '#0b0c15' : '#fff'
+}
+
 export function Dashboard() {
   const teams = useRows('teams', 'sort_order')
   const sections = useRows('sections', 'sort_order')
@@ -93,7 +102,6 @@ export function Dashboard() {
   const top = Math.max(1, ...standings.map((r) => r.total))
   const judgeRows = judges.rows.filter((j) => j.role !== 'pending')
   const critSections = sections.rows.filter((x) => x.kind === 'criteria')
-  const expected = (sec) => teams.rows.length * criteria.rows.filter((c) => c.section_id === sec.id).length
   const weightSum = sections.rows.reduce((a, x) => a + Number(x.weight), 0)
 
   return (
@@ -166,7 +174,7 @@ export function Dashboard() {
 
       {critSections.length > 0 && (
         <div>
-          <H sub="ดูว่ากรรมการแต่ละคนให้คะแนนครบหรือยัง">ความคืบหน้ากรรมการ</H>
+          <H sub="กรรมการแต่ละคนให้คะแนนครบทุกทีมสีในแต่ละส่วนหรือยัง (✓ เต็มสี = ครบ · ขอบสี = ให้บางหัวข้อ · ขอบเทา = ยังไม่ให้)">ความคืบหน้ากรรมการ</H>
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left border-b border-slate-200"><th className="label p-4">กรรมการ</th>{critSections.map((x) => <th key={x.id} className="label p-4">{x.name}</th>)}</tr></thead>
@@ -175,9 +183,27 @@ export function Dashboard() {
                   <tr key={j.id} className="border-b border-slate-100 last:border-0">
                     <td className="p-4 font-semibold">{j.display_name || j.email}</td>
                     {critSections.map((x) => {
-                      const n = scores.rows.filter((sc) => sc.judge_id === j.id && criteria.rows.find((c) => c.id === sc.criterion_id)?.section_id === x.id).length
-                      const e = expected(x)
-                      return <td key={x.id} className="p-4"><span className={`pill ${e > 0 && n >= e ? 'pill-green' : n > 0 ? 'pill-orange' : 'pill-slate'}`}>{n} / {e}</span></td>
+                      const cs = criteria.rows.filter((c) => c.section_id === x.id)
+                      const per = teams.rows.map((t) => {
+                        const n = scores.rows.filter((sc) => sc.judge_id === j.id && sc.team_id === t.id && cs.some((c) => c.id === sc.criterion_id)).length
+                        return { t, n, done: cs.length > 0 && n >= cs.length }
+                      })
+                      const doneN = per.filter((q) => q.done).length
+                      const all = per.length > 0 && doneN === per.length
+                      return (
+                        <td key={x.id} className="p-4 align-top">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {per.map(({ t, n, done }) => (
+                              <span key={t.id} title={`${t.name}: ${n}/${cs.length} หัวข้อ`}
+                                className={`inline-flex items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-xs font-bold ${!done && n === 0 ? 'border-slate-200 text-slate-400' : !done ? 'text-slate-700' : ''}`}
+                                style={done ? { background: t.color, borderColor: t.color, color: inkOn(t.color) } : n > 0 ? { borderColor: t.color } : undefined}>
+                                {done ? '✓' : <TeamDot team={t} size={4} />}{t.name}{!done && n > 0 && <span className="opacity-70">{n}/{cs.length}</span>}
+                              </span>
+                            ))}
+                          </div>
+                          <span className={`pill mt-2 ${all ? 'pill-green' : doneN > 0 ? 'pill-orange' : 'pill-slate'}`}>{all ? '✓ ครบทุกทีม' : `ครบ ${doneN}/${per.length} ทีม`}</span>
+                        </td>
+                      )
                     })}
                   </tr>
                 ))}
