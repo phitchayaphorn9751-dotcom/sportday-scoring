@@ -4,12 +4,12 @@
   --font-sans: 'Inter', 'Kanit', sans-serif;
   --font-display: 'Kanit', 'Inter', sans-serif;
 
-  /* ธีมมืดโทนกรมท่า สีหลักเขียวมิ้นต์แบบ Dime (#5DF591) — พลิกสเกล slate ให้พื้นมืด/ตัวอักษรสว่าง */
+  /* ธีมมืดโทนกรมท่า สีหลักม่วง (#8B5CF6) — พลิกสเกล slate ให้พื้นมืด/ตัวอักษรสว่าง */
   --color-slate-50: #151726;  --color-slate-100: #1a1d2e; --color-slate-200: #272a40; --color-slate-300: #353a57;
   --color-slate-400: #8a90b0; --color-slate-500: #a3a9c6; --color-slate-600: #c0c5dc; --color-slate-700: #d6dae9;
   --color-slate-800: #e8ebf5; --color-slate-900: #f5f7fc;
-  --color-orange-50: #0f2a1c; --color-orange-100: #123524; --color-orange-200: #1c5a3b; --color-orange-300: #3ddc82;
-  --color-orange-400: #5df591; --color-orange-500: #5df591; --color-orange-600: #5df591; --color-orange-700: #9bffbd;
+  --color-orange-50: #1d1536; --color-orange-100: #261a4a; --color-orange-200: #4a3490; --color-orange-300: #a78bfa;
+  --color-orange-400: #9d7bff; --color-orange-500: #8b5cf6; --color-orange-600: #b79cff; --color-orange-700: #d0bfff;
   --color-red-50: #2a1216; --color-red-100: #3a1a20; --color-red-200: #6b2a33; --color-red-500: #ff6b73; --color-red-600: #ff8a90; --color-red-700: #ffa3a8;
   --color-emerald-50: #10331f; --color-emerald-100: #12432a; --color-emerald-200: #1f6b45; --color-emerald-300: #6ee7a0;
   --color-emerald-600: #4ade80; --color-emerald-700: #6ee7a0; --color-emerald-800: #86efac;
@@ -19,7 +19,7 @@
 
 :root { --bg: #07080f; --surface: #10111c; --surface-2: #0b0c15; color-scheme: dark; }
 
-body { background: radial-gradient(1000px 500px at 85% -10%, rgba(93,245,145,.07), transparent 60%), radial-gradient(900px 500px at -10% 0%, rgba(80,90,255,.10), transparent 60%), var(--bg); background-attachment: fixed; color: #e8ebf5; font-family: 'Inter', 'Kanit', sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: radial-gradient(1000px 500px at 85% -10%, rgba(139,92,246,.14), transparent 60%), radial-gradient(900px 500px at -10% 0%, rgba(99,102,241,.10), transparent 60%), var(--bg); background-attachment: fixed; color: #e8ebf5; font-family: 'Inter', 'Kanit', sans-serif; -webkit-font-smoothing: antialiased; }
 h1, h2, h3 { font-family: 'Kanit', 'Inter', sans-serif; }
 
 .card { @apply bg-white rounded-3xl border border-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.04)]; }
@@ -60,14 +60,10 @@ select option { background: #0e2419; color: #e8ebf5; }
 .card { box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 24px rgba(0,0,0,.25); }
 .btn-dark { @apply hover:brightness-110 hover:bg-orange-500; }
 
-::selection { background: rgba(93,245,145,.35); color: #fff; }
+::selection { background: rgba(139,92,246,.45); color: #fff; }
 .card, .btn-light, .btn-danger { background-color: var(--surface); }
 .btn-light:hover { background-color: var(--color-slate-100); }
 .btn-danger:hover { background-color: var(--color-red-50); }
 .seg { background-color: rgba(11, 12, 21, .85); }
 
-/* ข้อความบนพื้นสีหลัก (มิ้นต์) ใช้สีเข้มเพื่อให้อ่านง่าย */
-.bg-orange-500, .btn-dark, .nav-on, .count, .seg-item-on .count { color: #00040E; }
-.nav-on { color: #00040E; }
-.btn-dark { box-shadow: 0 6px 18px rgba(93,245,145,.22); }
-.nav-on:hover, .btn-dark:hover { color: #00040E; }
+.btn-dark { box-shadow: 0 6px 18px rgba(139,92,246,.32); }
