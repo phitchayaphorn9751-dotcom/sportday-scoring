@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { fmt, bonusWinners } from '../lib/scoring'
 import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { notify } from '../lib/supabase'
@@ -18,6 +19,7 @@ const names = (list) => list.map((t) => t.name).join(' และ ')
 
 /** สรุปหน้าเดียวสำหรับพิธีกร: ใครชนะ ชนะอะไร ได้คะแนนเท่าไหร่ + สคริปต์พร้อมอ่าน */
 export default function McSummary({ standings, teams, sections, games, results, settings, bonusValues = [], progressOf, show, onReveal }) {
+  const [open, setOpen] = useState(null) // ทีมที่กางรายละเอียดอยู่
   if (!show) {
     return (
       <div className="card p-10 text-center">
@@ -55,6 +57,38 @@ export default function McSummary({ standings, teams, sections, games, results, 
     const items = standings.map((r) => ({ team: r.team, pct: r.parts[idx]?.pct || 0, raw: r.parts[idx]?.raw || 0, max: r.parts[idx]?.max || 0 }))
     return { sec, kind: 'criteria', ranking: placed(items, 'pct'), any: items.some((i) => i.pct > 0) }
   })
+
+  // รายละเอียดต่อทีม: ชนะอะไร + ได้คะแนนจากอะไรเท่าไหร่
+  const teamDetail = (r) => {
+    const wins = []
+    const sections = []
+    r.parts.forEach((p) => {
+      const sec = p.section
+      const ps = perSection.find((x) => x.sec.id === sec.id)
+      if (sec.kind === 'rank') {
+        const rp = sec.rank_points || {}
+        const lines = (ps?.games || []).map((x) => {
+          const res = results.find((q) => q.game_id === x.g.id && q.team_id === r.team.id)
+          if (!res) return { icon: '⏳', label: `${x.g.name} · ยังไม่มีผล`, value: '–', win: false }
+          const pts = Number(rp[String(res.rank)] || 0)
+          if (res.rank === 1) wins.push(`ชนะเลิศเกม ${x.g.name}`)
+          const label = res.rank === 1 ? 'ชนะเลิศ' : res.rank === 2 ? 'รองชนะเลิศ' : res.rank === 3 ? 'อันดับ 3 (ร่วม)' : `อันดับ ${res.rank}`
+          return { icon: MEDAL[Math.min(res.rank, 4) - 1], label: `${x.g.name} · ${label}`, value: `+${fmt(pts)} แต้ม`, win: res.rank === 1 }
+        })
+        sections.push({ id: sec.id, name: sec.name, note: `รวม ${fmt(p.raw)}/${fmt(p.max)} แต้ม → ${fmt(sec.weight)}%`, points: p.pct, lines })
+      } else {
+        const place = ps?.ranking?.find((q) => q.team.id === r.team.id)
+        if (place && place.place === 1 && place.pct > 0) wins.push(`ที่ 1 ส่วน${sec.name}`)
+        sections.push({ id: sec.id, name: sec.name, note: ps?.any ? `คะแนนดิบ ${fmt(p.raw)}/${fmt(p.max)} → ${fmt(sec.weight)}%` : 'ยังไม่มีคะแนน', points: p.pct,
+          lines: place && place.pct > 0 ? [{ icon: MEDAL[Math.min(place.place, 4) - 1], label: `อันดับ ${place.place} ในส่วนนี้`, value: `จาก ${fmt(sec.weight)} คะแนน`, win: place.place === 1 }] : [] })
+      }
+    })
+    r.bonuses.forEach((b) => {
+      if (b.got) wins.push(`${b.section.name} +${fmt(b.pct)}`)
+      sections.push({ id: b.section.id, name: b.section.name, bonus: true, note: b.got ? 'ได้รับ' : 'ไม่ได้รับ', points: b.pct, lines: [] })
+    })
+    return { wins, sections }
+  }
 
   // สคริปต์พร้อมอ่าน: ไล่จากอันดับท้ายขึ้นไปหาที่ 1
   const lines = []
@@ -114,23 +148,73 @@ export default function McSummary({ standings, teams, sections, games, results, 
       <div>
         <div className="label mb-2">อันดับรวม</div>
         <div className="space-y-2">
-          {standings.map((r) => (
-            <div key={r.team.id} className="card px-4 py-3.5 flex items-center gap-3 flex-wrap" style={{ borderLeft: `6px solid ${r.team.color}` }}>
-              <span className="text-2xl w-9 text-center">{MEDAL[Math.min(r.rank, 4) - 1]}</span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 font-extrabold text-lg"><TeamDot team={r.team} size={12} />{r.team.name}</div>
-                <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
-                  {r.parts.map((p) => <span key={p.section.id}>{p.section.name} {fmt(p.pct)}</span>)}
-                  {r.bonuses.filter((b) => b.got).map((b) => <span key={b.section.id}>{b.section.name} +{fmt(b.pct)}</span>)}
-                  {gameWins(r.team) > 0 && <span>ชนะเลิศ {gameWins(r.team)} เกม</span>}
-                </div>
+          {standings.map((r) => {
+            const isOpen = open === r.team.id
+            const d = teamDetail(r)
+            return (
+              <div key={r.team.id} className="card overflow-hidden" style={{ borderLeft: `6px solid ${r.team.color}` }}>
+                <button type="button" onClick={() => setOpen(isOpen ? null : r.team.id)} className="w-full px-4 py-3.5 flex items-center gap-3 flex-wrap text-left">
+                  <span className="text-2xl w-9 text-center">{MEDAL[Math.min(r.rank, 4) - 1]}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 font-extrabold text-lg"><TeamDot team={r.team} size={12} />{r.team.name}</div>
+                    <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+                      {r.parts.map((p) => <span key={p.section.id}>{p.section.name} {fmt(p.pct)}</span>)}
+                      {r.bonuses.filter((b) => b.got).map((b) => <span key={b.section.id}>{b.section.name} +{fmt(b.pct)}</span>)}
+                    </div>
+                  </div>
+                  <div className="ml-auto flex items-center gap-3">
+                    <div className="text-right">
+                      <div className="text-2xl font-black tabular-nums">{fmt(r.total)}</div>
+                      <div className="text-[11px] font-bold text-slate-400">คะแนนรวม</div>
+                    </div>
+                    <span className={`text-slate-400 transition ${isOpen ? 'rotate-180' : ''}`}>▾</span>
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 space-y-4">
+                    <div>
+                      <div className="label mb-1.5 mt-3">ชนะอะไรบ้าง</div>
+                      {d.wins.length ? (
+                        <div className="flex flex-wrap gap-2">
+                          {d.wins.map((w, i) => <span key={i} className="pill pill-green">🏆 {w}</span>)}
+                        </div>
+                      ) : <div className="text-sm text-slate-400">ยังไม่มีรายการที่ชนะ</div>}
+                    </div>
+
+                    <div>
+                      <div className="label mb-1.5">ได้คะแนนอะไรเท่าไหร่</div>
+                      <div className="space-y-3">
+                        {d.sections.map((x) => (
+                          <div key={x.id} className="rounded-2xl border border-slate-200 p-3">
+                            <div className="flex items-center gap-2 font-bold">
+                              {x.name}
+                              <span className="text-xs font-semibold text-slate-400">{x.note}</span>
+                              <span className="ml-auto tabular-nums font-extrabold">{x.points >= 0 && x.bonus ? '+' : ''}{fmt(x.points)}</span>
+                            </div>
+                            {x.lines.length > 0 && (
+                              <div className="mt-2 space-y-1 text-sm">
+                                {x.lines.map((l, i) => (
+                                  <div key={i} className="flex items-center gap-2">
+                                    <span className="w-6 text-center">{l.icon}</span>
+                                    <span className={l.win ? 'font-bold' : 'text-slate-600'}>{l.label}</span>
+                                    <span className="ml-auto tabular-nums text-slate-500">{l.value}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        <div className="flex items-center justify-between px-1 pt-1 font-extrabold">
+                          <span>รวมทั้งหมด</span><span className="text-xl tabular-nums">{fmt(r.total)} คะแนน</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="ml-auto text-right">
-                <div className="text-2xl font-black tabular-nums">{fmt(r.total)}</div>
-                <div className="text-[11px] font-bold text-slate-400">คะแนนรวม</div>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
 
