@@ -13,3 +13,11 @@ React + Vite + Tailwind + Supabase (ฟอนต์ Inter + Kanit)
 
 ## Deploy
 Vercel: ตั้ง env 2 ตัวข้างบน แล้ว `npm run build` (output: `dist`)
+
+## อัปเกรดฐานข้อมูลที่สร้างไว้แล้ว (รันใน SQL Editor ตามลำดับ ครั้งเดียว)
+1. `supabase/migration-bonus.sql` (โบนัสติ๊กเลือก)
+2. `supabase/migration-2.sql` (หมายเหตุ, โลโก้, ประวัติการแก้ไข)
+3. `supabase/migration-3.sql` (แผนผังแข่ง/สุ่มจับคู่)
+4. `supabase/migration-4.sql` (ส่วนที่เพิ่ม/ลบได้เอง, จับคู่เอง, realtime) — ย้ายข้อมูลเดิมให้อัตโนมัติ
+
+ตั้งโปรเจกต์ใหม่: รัน `supabase/schema.sql` ไฟล์เดียวพอ (รวมทุก migration แล้ว)

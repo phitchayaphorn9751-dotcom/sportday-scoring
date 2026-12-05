@@ -1,28 +1,37 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, useRows, fail } from '../lib/supabase'
+import { supabase, useRows, useRealtime, fail, notify } from '../lib/supabase'
 import { computeStandings, fmt } from '../lib/scoring'
-import { GameRanks } from './Judge.jsx'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
 
-/* ---------- ตารางแก้ไขได้ในตัว (เพิ่ม/แก้/ลบ) ---------- */
-function EditableTable({ table, rows, reload, columns, defaults, empty = 'ยังไม่มีข้อมูล' }) {
-  const patch = async (id, p) => { if (!fail((await supabase.from(table).update(p).eq('id', id)).error)) reload() }
-  const add = async () => { if (!fail((await supabase.from(table).insert({ ...defaults, sort_order: rows.length + 1 })).error)) reload() }
+/* ---------- ตารางแก้ไขได้ในตัว (เพิ่ม/แก้/ลบ + แจ้งเตือนทุกครั้ง) ---------- */
+function EditableTable({ table, rows, reload, columns, defaults, noun = 'รายการ', empty = 'ยังไม่มีข้อมูล' }) {
+  const patch = async (r, p) => {
+    if (fail((await supabase.from(table).update(p).eq('id', r.id)).error)) return reload()
+    notify(`แก้ไข${noun} "${p.name ?? r.name ?? ''}" แล้ว`)
+    reload()
+  }
+  const add = async () => {
+    if (fail((await supabase.from(table).insert({ ...defaults, sort_order: rows.length + 1 })).error)) return
+    notify(`เพิ่ม${noun}ใหม่แล้ว (แก้ชื่อในตารางได้เลย)`)
+    reload()
+  }
   const del = async (r) => {
-    if (!confirm(`ลบ "${r.name}" ?\nข้อมูลคะแนนที่เกี่ยวข้องจะถูกลบด้วย`)) return
-    if (!fail((await supabase.from(table).delete().eq('id', r.id)).error)) reload()
+    if (!confirm(`ลบ${noun} "${r.name}" ?\nข้อมูลคะแนนที่เกี่ยวข้องจะถูกลบด้วย`)) return
+    if (fail((await supabase.from(table).delete().eq('id', r.id)).error)) return
+    notify(`ลบ${noun} "${r.name}" แล้ว`)
+    reload()
   }
   const commit = (r, c, raw) => {
     const v = c.type === 'number' ? Number(raw) : raw
-    if (v !== r[c.key]) patch(r.id, { [c.key]: v })
+    if (v !== r[c.key]) patch(r, { [c.key]: v })
   }
   return (
     <div className="card overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left border-b border-slate-200">
-            {columns.map((c) => <th key={c.key} className={`label p-3 ${c.w || ''}`}>{c.label}</th>)}
+            {columns.map((c) => <th key={c.key} className={`label p-4 ${c.w || ''}`}>{c.label}</th>)}
             <th className="p-3 w-20" />
           </tr>
         </thead>
@@ -33,16 +42,12 @@ function EditableTable({ table, rows, reload, columns, defaults, empty = 'ยั
                 <td key={c.key} className="p-2">
                   {c.type === 'bool' ? (
                     <input type="checkbox" className="w-5 h-5 accent-orange-500" checked={Boolean(r[c.key])} disabled={c.disabled}
-                      onChange={(e) => patch(r.id, { [c.key]: e.target.checked })} />
-                  ) : c.type === 'select' ? (
-                    <select className="input w-full" value={r[c.key]} onChange={(e) => commit(r, c, e.target.value)}>
-                      {c.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
+                      onChange={(e) => patch(r, { [c.key]: e.target.checked })} />
                   ) : c.type === 'color' ? (
                     <input type="color" className="w-12 h-9 rounded cursor-pointer" defaultValue={r[c.key]} onBlur={(e) => commit(r, c, e.target.value)} />
                   ) : (
                     <input key={r.id + String(r[c.key])} type={c.type || 'text'} step={c.type === 'number' ? 'any' : undefined}
-                      className="input w-full" defaultValue={r[c.key]} onBlur={(e) => commit(r, c, e.target.value)} />
+                      className="input w-full" defaultValue={r[c.key] ?? ''} onBlur={(e) => commit(r, c, e.target.value)} />
                   )}
                 </td>
               ))}
@@ -52,7 +57,7 @@ function EditableTable({ table, rows, reload, columns, defaults, empty = 'ยั
           {!rows.length && <tr><td colSpan={columns.length + 1} className="p-6 text-center text-slate-400">{empty}</td></tr>}
         </tbody>
       </table>
-      <div className="p-3 border-t border-slate-100"><button className="btn-dark" onClick={add}>+ เพิ่ม</button></div>
+      <div className="p-3 border-t border-slate-100"><button className="btn-dark" onClick={add}>+ เพิ่ม{noun}</button></div>
     </div>
   )
 }
@@ -61,92 +66,272 @@ const H = ({ children, sub }) => (
   <div className="mb-4"><h2 className="text-xl font-extrabold">{children}</h2>{sub && <p className="text-sm text-slate-500 mt-0.5">{sub}</p>}</div>
 )
 
-/* ---------- สรุปคะแนน (เฉพาะแอดมิน) ---------- */
-function Dashboard() {
+/* ====================================================================
+   1) DASHBOARD
+   ==================================================================== */
+export function Dashboard() {
   const teams = useRows('teams', 'sort_order')
+  const sections = useRows('sections', 'sort_order')
   const games = useRows('games', 'sort_order')
   const results = useRows('game_results', 'game_id')
   const criteria = useRows('criteria', 'sort_order')
   const scores = useRows('scores', 'updated_at')
   const settings = useRows('settings', 'id')
   const judges = useRows('profiles', 'created_at')
-  const refresh = () => [teams, games, results, criteria, scores, settings, judges].forEach((x) => x.reload())
+  const [show, setShow] = useState(false) // ซ่อนผู้ชนะ/แท่งอันดับไว้ก่อน กดปุ่มเพื่อดู
+  const [live, setLive] = useState(false)
+  const all = [teams, sections, games, results, criteria, scores, settings, judges]
+  const refresh = () => all.forEach((x) => x.reload())
+  useRealtime(['scores', 'game_results', 'matches', 'teams', 'games', 'criteria', 'sections', 'settings', 'profiles'], () => { refresh(); setLive(true) })
+  useEffect(() => { const t = setTimeout(() => setLive(true), 1200); return () => clearTimeout(t) }, [])
 
   const s = settings.rows[0]
   const standings = useMemo(
-    () => computeStandings({ teams: teams.rows, games: games.rows, results: results.rows, criteria: criteria.rows, scores: scores.rows, settings: s }),
-    [teams.rows, games.rows, results.rows, criteria.rows, scores.rows, s],
+    () => computeStandings({ teams: teams.rows, sections: sections.rows, games: games.rows, results: results.rows, criteria: criteria.rows, scores: scores.rows, settings: s }),
+    [teams.rows, sections.rows, games.rows, results.rows, criteria.rows, scores.rows, s],
   )
   const top = Math.max(1, ...standings.map((r) => r.total))
   const judgeRows = judges.rows.filter((j) => j.role !== 'pending')
-  const expected = (sec) => teams.rows.length * criteria.rows.filter((c) => c.section === sec).length
+  const critSections = sections.rows.filter((x) => x.kind === 'criteria')
+  const expected = (sec) => teams.rows.length * criteria.rows.filter((c) => c.section_id === sec.id).length
+  const weightSum = sections.rows.reduce((a, x) => a + Number(x.weight), 0)
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <button className="btn-light" onClick={refresh}><Icon name="refresh" size={16} /> รีเฟรช</button>
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className={`pill ${live ? 'pill-green' : 'pill-slate'}`}><i className={`w-2 h-2 rounded-full mr-2 ${live ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />LIVE · อัปเดตอัตโนมัติ</span>
+        {s?.locked && <span className="pill bg-red-100 text-red-600">🔒 ปิดรับคะแนนแล้ว</span>}
+        {weightSum !== 100 && sections.rows.length > 0 && <span className="pill pill-orange">สัดส่วนรวม {fmt(weightSum)}% (ปกติควร 100)</span>}
+        <div className="ml-auto flex gap-2">
+          <button className="btn-light" onClick={refresh}><Icon name="refresh" size={16} /> รีเฟรช</button>
+          <button className={show ? 'btn-light' : 'btn-dark'} onClick={() => setShow(!show)}>{show ? '🙈 ซ่อนอันดับ' : '👁 แสดงอันดับและผู้ชนะ'}</button>
+        </div>
       </div>
+
+      {/* แท่งอันดับ — ซ่อนไว้จนกว่าจะกดปุ่ม */}
+      <div className="card p-6">
+        {!show ? (
+          <div className="py-10 text-center">
+            <div className="text-4xl">🙈</div>
+            <div className="font-extrabold text-lg mt-2">ซ่อนผลอันดับไว้</div>
+            <p className="text-sm text-slate-500 mt-1">กด "แสดงอันดับและผู้ชนะ" เพื่อดูว่าสีไหนได้ที่ 1 (คะแนนแต่ละส่วนด้านล่างยังอัปเดตสดอยู่)</p>
+          </div>
+        ) : !standings.length ? (
+          <p className="text-slate-400 text-center py-8">ยังไม่มีสี/คะแนน</p>
+        ) : (
+          <div className="flex items-end justify-center gap-4 sm:gap-8 h-72 pt-6">
+            {standings.map((r) => (
+              <div key={r.team.id} className="flex-1 max-w-32 h-full flex flex-col justify-end items-center">
+                <div className="text-sm font-extrabold mb-1">{fmt(r.total)}</div>
+                <div className="w-full rounded-t-2xl transition-all duration-700" style={{ height: `${Math.max(3, (r.total / top) * 80)}%`, background: r.team.color }} />
+                <div className="mt-2 flex items-center gap-1.5 font-bold text-sm text-center">
+                  {r.rank === 1 && <span>🥇</span>}{r.rank === 2 && <span>🥈</span>}{r.rank === 3 && <span>🥉</span>}
+                  <TeamDot team={r.team} size={10} /><span className="truncate">{r.team.name}</span>
+                </div>
+                <div className="text-xs text-slate-400">อันดับ {r.rank}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* คะแนนแยกตามส่วน — realtime */}
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left border-b border-slate-200">
-              <th className="label p-4">อันดับ</th><th className="label p-4">สี</th>
-              <th className="label p-4 text-right">กีฬา ({s?.sport_weight}%)</th>
-              <th className="label p-4 text-right">ขบวน ({s?.parade_weight}%)</th>
-              <th className="label p-4 text-right">สแตนด์ ({s?.stand_weight}%)</th>
+              <th className="label p-4">สี</th>
+              {sections.rows.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} ({fmt(x.weight)}%)</th>)}
               <th className="label p-4 text-right">โบนัส</th>
-              <th className="label p-4 text-right">รวม</th>
+              {show && <th className="label p-4 text-right">รวม</th>}
+              {show && <th className="label p-4 text-right">อันดับ</th>}
             </tr>
           </thead>
           <tbody>
-            {standings.map((r) => (
+            {[...standings].sort((a, b) => (show ? a.rank - b.rank : teams.rows.findIndex((t) => t.id === a.team.id) - teams.rows.findIndex((t) => t.id === b.team.id))).map((r) => (
               <tr key={r.team.id} className="border-b border-slate-100 last:border-0">
-                <td className="p-4"><span className={`inline-grid place-items-center w-9 h-9 rounded-full font-extrabold ${r.rank === 1 ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'}`}>{r.rank}</span></td>
-                <td className="p-3">
-                  <div className="flex items-center gap-2 font-semibold"><TeamDot team={r.team} />{r.team.name}</div>
-                  <div className="mt-1 h-1.5 rounded bg-slate-100 w-40"><div className="h-full rounded" style={{ width: `${(r.total / top) * 100}%`, background: r.team.color }} /></div>
-                </td>
-                <td className="p-3 text-right">{fmt(r.sport)} <span className="text-xs text-slate-400">({r.sportRaw}/{r.sportMax})</span></td>
-                <td className="p-3 text-right">{fmt(r.parade.pct)} <span className="text-xs text-slate-400">({fmt(r.parade.raw)}/{r.parade.max})</span></td>
-                <td className="p-3 text-right">{fmt(r.stand.pct)} <span className="text-xs text-slate-400">({fmt(r.stand.raw)}/{r.stand.max})</span></td>
-                <td className="p-3 text-right">{r.bonus ? <span className="pill pill-green">+{fmt(r.bonus)}</span> : '–'} <span className="text-xs text-slate-400">({r.team.member_count} คน)</span></td>
-                <td className="p-4 text-right font-black text-xl text-orange-600">{fmt(r.total)}</td>
+                <td className="p-4 font-semibold"><div className="flex items-center gap-2"><TeamDot team={r.team} />{r.team.name}</div></td>
+                {r.parts.map((p) => (
+                  <td key={p.section.id} className="p-4 text-right">{fmt(p.pct)} <span className="text-xs text-slate-400">({fmt(p.raw)}/{p.max})</span></td>
+                ))}
+                <td className="p-4 text-right">{r.bonus ? <span className="pill pill-green">+{fmt(r.bonus)}</span> : '–'} <span className="text-xs text-slate-400">({r.team.member_count} คน)</span></td>
+                {show && <td className="p-4 text-right font-black text-xl text-orange-600">{fmt(r.total)}</td>}
+                {show && <td className="p-4 text-right"><span className={`inline-grid place-items-center w-9 h-9 rounded-full font-extrabold ${r.rank === 1 ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'}`}>{r.rank}</span></td>}
               </tr>
             ))}
+            {!standings.length && <tr><td colSpan={sections.rows.length + 4} className="p-8 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>}
           </tbody>
         </table>
       </div>
 
-      <div>
-        <H sub="ดูว่ากรรมการแต่ละคนให้คะแนนครบหรือยัง">ความคืบหน้ากรรมการ</H>
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left border-b border-slate-200"><th className="label p-4">กรรมการ</th><th className="label p-4">ขบวน</th><th className="label p-4">สแตนด์</th></tr></thead>
-            <tbody>
-              {judgeRows.map((j) => {
-                const n = (sec) => scores.rows.filter((x) => x.judge_id === j.id && criteria.rows.find((c) => c.id === x.criterion_id)?.section === sec).length
-                return (
+      {critSections.length > 0 && (
+        <div>
+          <H sub="ดูว่ากรรมการแต่ละคนให้คะแนนครบหรือยัง">ความคืบหน้ากรรมการ</H>
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left border-b border-slate-200"><th className="label p-4">กรรมการ</th>{critSections.map((x) => <th key={x.id} className="label p-4">{x.name}</th>)}</tr></thead>
+              <tbody>
+                {judgeRows.map((j) => (
                   <tr key={j.id} className="border-b border-slate-100 last:border-0">
-                    <td className="p-3 font-semibold">{j.display_name || j.email}</td>
-                    <td className="p-3">{n('parade')} / {expected('parade')}</td>
-                    <td className="p-3">{n('stand')} / {expected('stand')}</td>
+                    <td className="p-4 font-semibold">{j.display_name || j.email}</td>
+                    {critSections.map((x) => {
+                      const n = scores.rows.filter((sc) => sc.judge_id === j.id && criteria.rows.find((c) => c.id === sc.criterion_id)?.section_id === x.id).length
+                      const e = expected(x)
+                      return <td key={x.id} className="p-4"><span className={`pill ${e > 0 && n >= e ? 'pill-green' : n > 0 ? 'pill-orange' : 'pill-slate'}`}>{n} / {e}</span></td>
+                    })}
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ====================================================================
+   3) เกณฑ์การให้คะแนน — แบ่งตามส่วน (เพิ่ม/ลบ/แก้ได้ทุกอย่าง)
+   ==================================================================== */
+const KIND = { rank: 'จัดอันดับ (เช่น กีฬา)', criteria: 'ประเมินตามหัวข้อ (เช่น ขบวน/สแตนด์)' }
+
+export function CriteriaPage() {
+  const sec = useRows('sections', 'sort_order')
+  const games = useRows('games', 'sort_order')
+  const crit = useRows('criteria', 'sort_order')
+  const settings = useRows('settings', 'id')
+  const [sel, setSel] = useState(null)
+  const [adding, setAdding] = useState(false)
+  const [nf, setNf] = useState({ name: '', kind: 'criteria', weight: 10 })
+
+  const current = sec.rows.find((x) => x.id === sel) || sec.rows[0]
+  const weightSum = sec.rows.reduce((a, x) => a + Number(x.weight), 0)
+  const s = settings.rows[0]
+
+  const addSection = async () => {
+    if (!nf.name.trim()) return notify('กรุณาใส่ชื่อส่วน', 'err')
+    const { data, error } = await supabase.from('sections').insert({ name: nf.name.trim(), kind: nf.kind, weight: Number(nf.weight) || 0, sort_order: sec.rows.length + 1 }).select().single()
+    if (fail(error)) return
+    notify(`เพิ่มส่วน "${data.name}" แล้ว (${KIND[data.kind]} · ${fmt(data.weight)}%)`)
+    setAdding(false); setNf({ name: '', kind: 'criteria', weight: 10 }); setSel(data.id); sec.reload()
+  }
+  const patchSection = async (p, what) => {
+    if (fail((await supabase.from('sections').update(p).eq('id', current.id)).error)) return sec.reload()
+    notify(`แก้ไข${what}ของส่วน "${p.name ?? current.name}" แล้ว`)
+    sec.reload()
+  }
+  const delSection = async () => {
+    if (!confirm(`ลบส่วน "${current.name}" ?\nเกม หัวข้อประเมิน และคะแนนทั้งหมดในส่วนนี้จะถูกลบด้วย ย้อนกลับไม่ได้`)) return
+    if (fail((await supabase.from('sections').delete().eq('id', current.id)).error)) return
+    notify(`ลบส่วน "${current.name}" แล้ว`)
+    setSel(null); sec.reload(); games.reload(); crit.reload()
+  }
+  const patchRank = (k, v) => patchSection({ rank_points: { ...current.rank_points, [k]: Number(v) } }, `คะแนนที่ ${k} `)
+  const saveBonus = async (v) => {
+    if (fail((await supabase.from('settings').update({ bonus_points: Number(v) }).eq('id', 1)).error)) return
+    notify(`ตั้งคะแนนโบนัสเป็น ${v} แล้ว`); settings.reload()
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className={`pill ${weightSum === 100 ? 'pill-green' : 'pill-orange'}`}>สัดส่วนรวมทุกส่วน {fmt(weightSum)}% {weightSum !== 100 && '(ปกติควรเป็น 100)'}</span>
+      </div>
+
+      <div className="seg overflow-x-auto">
+        {sec.rows.map((x) => (
+          <button key={x.id} onClick={() => setSel(x.id)} className={`seg-item shrink-0 ${current?.id === x.id ? 'seg-item-on' : ''}`}>
+            {x.name}<span className="count">{fmt(x.weight)}%</span>
+          </button>
+        ))}
+        <button onClick={() => setAdding(!adding)} className="seg-item shrink-0 !flex-none !text-orange-600">＋ เพิ่มส่วน</button>
+      </div>
+
+      {adding && (
+        <div className="card p-5 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] items-end">
+          <label className="block"><span className="label">ชื่อส่วน</span><input className="input w-full mt-1" placeholder="เช่น การแสดง, เชียร์ลีดเดอร์" value={nf.name} onChange={(e) => setNf({ ...nf, name: e.target.value })} /></label>
+          <label className="block"><span className="label">รูปแบบ</span>
+            <select className="input w-full mt-1" value={nf.kind} onChange={(e) => setNf({ ...nf, kind: e.target.value })}>
+              <option value="criteria">{KIND.criteria}</option><option value="rank">{KIND.rank}</option>
+            </select></label>
+          <label className="block"><span className="label">สัดส่วน (%)</span><input type="number" className="input w-28 mt-1" value={nf.weight} onChange={(e) => setNf({ ...nf, weight: e.target.value })} /></label>
+          <button className="btn-dark" onClick={addSection}>เพิ่มส่วน</button>
+        </div>
+      )}
+
+      {!current ? (
+        <div className="card p-10 text-center text-slate-500">ยังไม่มีส่วนการให้คะแนน กด "＋ เพิ่มส่วน" เพื่อเริ่มต้น</div>
+      ) : (
+        <div className="space-y-5" key={current.id}>
+          <div className="card p-5 grid gap-4 sm:grid-cols-[1fr_auto_auto] items-end">
+            <label className="block"><span className="label">ชื่อส่วน</span>
+              <input className="input w-full mt-1 font-bold" defaultValue={current.name} onBlur={(e) => e.target.value.trim() && e.target.value !== current.name && patchSection({ name: e.target.value.trim() }, 'ชื่อ')} /></label>
+            <label className="block"><span className="label">สัดส่วน (% ของคะแนนรวม)</span>
+              <input type="number" step="any" className="input w-40 mt-1" defaultValue={current.weight} onBlur={(e) => Number(e.target.value) !== Number(current.weight) && patchSection({ weight: Number(e.target.value) || 0 }, 'สัดส่วน')} /></label>
+            <button className="btn-danger" onClick={delSection}>ลบส่วนนี้</button>
+            <div className="sm:col-span-3 flex items-center gap-2 text-sm text-slate-500">
+              <span className="pill pill-blue">{KIND[current.kind]}</span>
+              {current.kind === 'rank' ? 'ผู้ชนะได้คะแนนตามอันดับ รวมทุกเกมแล้วปรับเป็นสัดส่วน' : 'กรรมการให้คะแนนตามหัวข้อ เฉลี่ยหลายคนแล้วปรับเป็นสัดส่วน'}
+            </div>
+          </div>
+
+          {current.kind === 'rank' ? (
+            <>
+              <div>
+                <H sub="คะแนนที่ได้ตามอันดับในแต่ละเกมของส่วนนี้ (ที่ 3 และ 4 ตั้งแต้มเท่ากันได้ ถ้าแพ้รอบรองจะได้ที่ 3 ทั้งคู่)">คะแนนต่ออันดับ</H>
+                <div className="card p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  {['1', '2', '3', '4'].map((k) => (
+                    <label key={k} className="block"><span className="label">ที่ {k}</span>
+                      <input type="number" step="any" className="input w-full mt-1" defaultValue={current.rank_points?.[k] ?? 0}
+                        onBlur={(e) => Number(e.target.value) !== Number(current.rank_points?.[k] ?? 0) && patchRank(k, e.target.value)} /></label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <H sub="การสุ่มจับคู่และบันทึกผลแต่ละเกมอยู่ที่เมนู กรอกคะแนน">เกมในส่วนนี้</H>
+                <EditableTable table="games" noun="เกม" rows={games.rows.filter((g) => g.section_id === current.id)} reload={games.reload}
+                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }]} />
+              </div>
+            </>
+          ) : (
+            <div>
+              <H sub={`คะแนนเต็มรวมของส่วนนี้ ${fmt(crit.rows.filter((c) => c.section_id === current.id).reduce((a, c) => a + Number(c.max_score), 0))} คะแนน`}>หัวข้อประเมิน</H>
+              <EditableTable table="criteria" noun="หัวข้อ" rows={crit.rows.filter((c) => c.section_id === current.id)} reload={crit.reload}
+                defaults={{ name: 'หัวข้อใหม่', section_id: current.id, max_score: 5 }}
+                columns={[
+                  { key: 'name', label: 'หัวข้อ' },
+                  { key: 'description', label: 'คำอธิบาย' },
+                  { key: 'max_score', label: 'คะแนนเต็ม', type: 'number', w: 'w-28' },
+                ]} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <div>
+        <H sub="ใช้ร่วมทุกส่วน · เลือกโหมดอัตโนมัติ/ติ๊กเอง และกรอกจำนวนสมาชิกที่เมนู ทีม / สี">โบนัสพิเศษ</H>
+        <div className="card p-5 flex items-end gap-4 flex-wrap">
+          <label className="block"><span className="label">คะแนนโบนัส</span>
+            <input key={s?.bonus_points} type="number" step="any" className="input w-40 mt-1" defaultValue={s?.bonus_points ?? 3}
+              onBlur={(e) => Number(e.target.value) !== Number(s?.bonus_points) && saveBonus(e.target.value)} /></label>
+          <span className="pill pill-slate mb-2">โหมดปัจจุบัน: {s?.bonus_mode === 'manual' ? 'ติ๊กเลือกเอง' : 'ตามจำนวนสมาชิก'}</span>
         </div>
       </div>
     </div>
   )
 }
 
-/* ---------- สี/ทีม ---------- */
-function Teams() {
+/* ====================================================================
+   ทีม / สี
+   ==================================================================== */
+export function TeamsPage() {
   const t = useRows('teams', 'sort_order')
   const s = useRows('settings', 'id')
   const mode = s.rows[0]?.bonus_mode || 'auto'
-  const setMode = async (m) => { if (!fail((await supabase.from('settings').update({ bonus_mode: m }).eq('id', 1)).error)) s.reload() }
+  const setMode = async (m) => {
+    if (fail((await supabase.from('settings').update({ bonus_mode: m }).eq('id', 1)).error)) return
+    notify(m === 'auto' ? 'โบนัส: ใช้โหมดอัตโนมัติ (ตามจำนวนสมาชิก)' : 'โบนัส: ใช้โหมดติ๊กเลือกเอง'); s.reload()
+  }
   const maxM = Math.max(0, ...t.rows.map((x) => Number(x.member_count)))
   const winners = t.rows.filter((x) => (mode === 'manual' ? x.bonus_manual : maxM > 0 && Number(x.member_count) === maxM))
   return (
@@ -162,7 +347,7 @@ function Teams() {
           {' '}ตอนนี้ผู้ได้รับ: <b>{winners.length ? winners.map((x) => x.name).join(', ') : 'ยังไม่มี'}</b>
         </p>
       </div>
-      <EditableTable table="teams" rows={t.rows} reload={t.reload} defaults={{ name: 'สีใหม่', color: '#64748b' }}
+      <EditableTable table="teams" noun="สี" rows={t.rows} reload={t.reload} defaults={{ name: 'สีใหม่', color: '#64748b' }}
         columns={[
           { key: 'name', label: 'ชื่อสี' },
           { key: 'color', label: 'โค้ดสี', type: 'color', w: 'w-24' },
@@ -174,57 +359,71 @@ function Teams() {
   )
 }
 
-/* ---------- เกมกีฬา ---------- */
-function Games({ userId }) {
-  const g = useRows('games', 'sort_order')
-  const t = useRows('teams', 'sort_order')
-  const r = useRows('game_results', 'game_id')
+/* ====================================================================
+   4) SETTING — ทั่วไป / ผู้ใช้และสิทธิ์ / ประวัติการแก้ไข
+   ==================================================================== */
+function General() {
+  const s = useRows('settings', 'id')
+  const [f, setF] = useState(null)
+  useEffect(() => { if (s.rows[0]) setF({ ...s.rows[0] }) }, [s.rows])
+  if (!f) return null
+  const set = (k, v) => setF({ ...f, [k]: v })
+  const save = async () => {
+    const { event_name, event_detail, trim_extremes } = f
+    if (fail((await supabase.from('settings').update({ event_name, event_detail, trim_extremes }).eq('id', 1)).error)) return
+    notify('บันทึกการตั้งค่าทั่วไปแล้ว'); s.reload()
+  }
+  const toggleLock = async () => {
+    const next = !s.rows[0].locked
+    if (next && !confirm('ปิดรับคะแนน? กรรมการจะแก้ไขหรือบันทึกคะแนนไม่ได้อีก (แอดมินยังแก้ได้)')) return
+    if (fail((await supabase.from('settings').update({ locked: next }).eq('id', 1)).error)) return
+    notify(next ? '🔒 ปิดรับคะแนนแล้ว กรรมการแก้ไขไม่ได้' : '🔓 เปิดรับคะแนนอีกครั้งแล้ว', next ? 'info' : 'ok'); s.reload()
+  }
+  const locked = s.rows[0]?.locked
   return (
-    <div className="space-y-6">
-      <div>
-        <EditableTable table="games" rows={g.rows} reload={g.reload} defaults={{ name: 'เกมใหม่' }} columns={[{ key: 'name', label: 'ชื่อเกม' }]} />
+    <div className="space-y-5 max-w-2xl">
+      <div className="card p-5 space-y-4">
+        <label className="block"><span className="label">ชื่องาน</span><input className="input w-full mt-1" value={f.event_name} onChange={(e) => set('event_name', e.target.value)} /></label>
+        <label className="block"><span className="label">รายละเอียดงาน</span><textarea rows={3} className="input w-full mt-1" placeholder="วันที่ สถานที่ ธีมงาน ฯลฯ" value={f.event_detail || ''} onChange={(e) => set('event_detail', e.target.value)} /></label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="w-5 h-5 accent-orange-500" checked={f.trim_extremes} onChange={(e) => set('trim_extremes', e.target.checked)} />
+          ตัดคะแนนสูงสุดและต่ำสุดก่อนเฉลี่ย (ใช้เมื่อมีกรรมการ ≥ 5 คนต่อหัวข้อ)</label>
+        <button className="btn-dark" onClick={save}>บันทึก</button>
       </div>
-      <div>
-        <H sub="สุ่มจับคู่ → กดผู้ชนะแต่ละคู่ ระบบสรุปอันดับและแปลงเป็นคะแนนให้เอง (หรือกรอกอันดับเองก็ได้)">แผนผังและผลการแข่งขัน</H>
-        <GameRanks games={g.rows} teams={t.rows} results={r.rows} reload={r.reload} userId={userId} canDraw />
+      <div className={`card p-5 flex items-center gap-4 ${locked ? '!border-red-200 bg-red-50/40' : ''}`}>
+        <div className="flex-1">
+          <div className="font-bold">{locked ? '🔒 ปิดรับคะแนนอยู่' : 'เปิดรับคะแนน'}</div>
+          <div className="text-sm text-slate-500">ปิดเมื่อหมดเวลา เพื่อไม่ให้กรรมการแก้คะแนนย้อนหลัง (แอดมินยังแก้ได้)</div>
+        </div>
+        <button className={locked ? 'btn-dark' : 'btn-danger'} onClick={toggleLock}>{locked ? 'เปิดรับคะแนน' : 'ปิดรับคะแนน'}</button>
       </div>
     </div>
   )
 }
 
-/* ---------- หัวข้อประเมิน ---------- */
-function Criteria() {
-  const c = useRows('criteria', 'sort_order')
-  return (
-    <>
-      <EditableTable table="criteria" rows={c.rows} reload={c.reload} defaults={{ section: 'parade', name: 'หัวข้อใหม่', max_score: 5 }}
-        columns={[
-          { key: 'section', label: 'ส่วน', type: 'select', w: 'w-32', options: [['parade', 'ขบวน'], ['stand', 'สแตนด์']] },
-          { key: 'name', label: 'หัวข้อ' },
-          { key: 'description', label: 'คำอธิบาย' },
-          { key: 'max_score', label: 'คะแนนเต็ม', type: 'number', w: 'w-28' },
-        ]} />
-    </>
-  )
-}
-
-/* ---------- กรรมการ ---------- */
-function Judges({ me }) {
+function Users({ me }) {
   const p = useRows('profiles', 'created_at')
+  const sec = useRows('sections', 'sort_order')
   const g = useRows('games', 'sort_order')
   const a = useRows('judge_access', 'judge_id')
   const has = (id, scope) => a.rows.some((x) => x.judge_id === id && x.scope === scope)
-  const toggle = async (id, scope) => {
+  const nameOf = (j) => j.display_name || j.email
+  const toggle = async (j, scope, label) => {
+    const on = has(j.id, scope)
     const q = supabase.from('judge_access')
-    const { error } = has(id, scope) ? await q.delete().match({ judge_id: id, scope }) : await q.insert({ judge_id: id, scope })
-    if (!fail(error)) a.reload()
+    const { error } = on ? await q.delete().match({ judge_id: j.id, scope }) : await q.insert({ judge_id: j.id, scope })
+    if (fail(error)) return
+    notify(on ? `ถอนสิทธิ์ "${label}" ของ ${nameOf(j)} แล้ว` : `ให้สิทธิ์ "${label}" แก่ ${nameOf(j)} แล้ว`)
+    a.reload()
   }
-  const upd = async (id, patch) => { if (!fail((await supabase.from('profiles').update(patch).eq('id', id)).error)) p.reload() }
-  const remove = async (j) => {
-    if (!confirm(`ลบ ${j.display_name || j.email} ออกจากระบบ?\nคะแนนที่เขาเคยให้จะถูกลบด้วย`)) return
-    if (!fail((await supabase.from('profiles').delete().eq('id', j.id)).error)) p.reload()
+  const upd = async (j, patch, msg) => { if (!fail((await supabase.from('profiles').update(patch).eq('id', j.id)).error)) { notify(msg); p.reload() } }
+  const remove = async (j, msg) => {
+    if (!confirm(`ลบ ${nameOf(j)} ออกจากระบบ?\nคะแนนที่เขาเคยให้จะถูกลบด้วย`)) return
+    if (!fail((await supabase.from('profiles').delete().eq('id', j.id)).error)) { notify(msg); p.reload() }
   }
-  const scopes = [['parade', 'ขบวน'], ['stand', 'สแตนด์'], ...g.rows.map((x) => ['game:' + x.id, 'เกม: ' + x.name])]
+  const scopes = [
+    ...sec.rows.map((x) => [`section:${x.id}`, x.kind === 'rank' ? `${x.name} (ทุกเกม)` : x.name]),
+    ...sec.rows.filter((x) => x.kind === 'rank').flatMap((x) => g.rows.filter((gm) => gm.section_id === x.id).map((gm) => [`game:${gm.id}`, `เกม: ${gm.name}`])),
+  ]
   const pending = p.rows.filter((x) => x.role === 'pending')
   const others = p.rows.filter((x) => x.role !== 'pending')
 
@@ -235,21 +434,18 @@ function Judges({ me }) {
           <H sub="ผู้ที่ล็อกอินด้วย Google แล้วรอการอนุมัติ ดูชื่อ/อีเมล/รูปแล้วกดอนุมัติ">รออนุมัติ ({pending.length})</H>
           <div className="space-y-2">
             {pending.map((j) => (
-              <div key={j.id} className="card p-4 flex items-center gap-3 !border-orange-300 bg-orange-50/40">
+              <div key={j.id} className="card p-4 flex items-center gap-3 !border-orange-300 bg-orange-50/40 flex-wrap">
                 {j.avatar_url && <img src={j.avatar_url} className="w-10 h-10 rounded-full" alt="" referrerPolicy="no-referrer" />}
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold">{j.display_name}</div>
-                  <div className="text-xs text-slate-500 truncate">{j.email}</div>
-                </div>
-                <button className="btn-dark" onClick={() => upd(j.id, { role: 'judge' })}>อนุมัติเป็นกรรมการ</button>
-                <button className="btn-danger" onClick={() => remove(j)}>ปฏิเสธ</button>
+                <div className="flex-1 min-w-0"><div className="font-semibold">{j.display_name}</div><div className="text-xs text-slate-500 truncate">{j.email}</div></div>
+                <button className="btn-dark" onClick={() => upd(j, { role: 'judge' }, `อนุมัติ ${nameOf(j)} เป็นกรรมการแล้ว (อย่าลืมติ๊กสิทธิ์)`)}>อนุมัติเป็นกรรมการ</button>
+                <button className="btn-danger" onClick={() => remove(j, `ปฏิเสธและลบ ${nameOf(j)} แล้ว`)}>ปฏิเสธ</button>
               </div>
             ))}
           </div>
         </div>
       )}
       <div>
-        <H sub="แอดมิน = ทำได้ทุกอย่าง · กรรมการ = กรอกได้เฉพาะส่วนที่ติ๊กสิทธิ์ไว้">กรรมการและแอดมิน</H>
+        <H sub="แอดมิน = ทำได้ทุกอย่าง · กรรมการ = กรอกได้เฉพาะส่วน/เกมที่ติ๊กสิทธิ์ไว้">กรรมการและแอดมิน</H>
         <div className="space-y-3">
           {others.map((j) => (
             <div key={j.id} className="card p-4">
@@ -257,22 +453,24 @@ function Judges({ me }) {
                 {j.avatar_url && <img src={j.avatar_url} className="w-10 h-10 rounded-full" alt="" referrerPolicy="no-referrer" />}
                 <div className="flex-1 min-w-48">
                   <input key={j.display_name} className="input w-full font-semibold" defaultValue={j.display_name || ''} placeholder="ชื่อที่แสดง"
-                    onBlur={(e) => e.target.value !== j.display_name && upd(j.id, { display_name: e.target.value })} />
+                    onBlur={(e) => e.target.value !== j.display_name && upd(j, { display_name: e.target.value }, `เปลี่ยนชื่อเป็น "${e.target.value}" แล้ว`)} />
                   <div className="text-xs text-slate-500 mt-1">{j.email}</div>
                 </div>
                 <span className={`pill ${j.role === 'admin' ? 'pill-blue' : 'pill-green'}`}>{j.role === 'admin' ? 'ADMIN' : 'JUDGE'}</span>
-                <select className="input" value={j.role} disabled={j.id === me} onChange={(e) => upd(j.id, { role: e.target.value })}>
+                <select className="input" value={j.role} disabled={j.id === me}
+                  onChange={(e) => upd(j, { role: e.target.value }, `เปลี่ยนบทบาทของ ${nameOf(j)} เป็น ${e.target.value === 'admin' ? 'แอดมิน' : e.target.value === 'judge' ? 'กรรมการ' : 'ระงับสิทธิ์'} แล้ว`)}>
                   <option value="admin">แอดมิน</option><option value="judge">กรรมการ</option><option value="pending">ระงับสิทธิ์</option>
                 </select>
-                {j.id !== me && <button className="btn-danger" onClick={() => remove(j)}>ลบ</button>}
+                {j.id !== me && <button className="btn-danger" onClick={() => remove(j, `ลบ ${nameOf(j)} ออกจากระบบแล้ว`)}>ลบ</button>}
               </div>
               {j.role === 'judge' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {scopes.map(([sc, label]) => (
                     <label key={sc} className={`text-sm px-3 py-1 rounded-full border cursor-pointer select-none ${has(j.id, sc) ? 'bg-orange-500 text-white border-orange-500' : 'bg-white border-slate-200 text-slate-600'}`}>
-                      <input type="checkbox" className="hidden" checked={has(j.id, sc)} onChange={() => toggle(j.id, sc)} />{label}
+                      <input type="checkbox" className="hidden" checked={has(j.id, sc)} onChange={() => toggle(j, sc, label)} />{label}
                     </label>
                   ))}
+                  {!scopes.length && <span className="text-sm text-slate-400">ยังไม่มีส่วนให้กำหนดสิทธิ์</span>}
                 </div>
               )}
             </div>
@@ -283,53 +481,6 @@ function Judges({ me }) {
   )
 }
 
-/* ---------- ตั้งค่า ---------- */
-function Settings() {
-  const s = useRows('settings', 'id')
-  const [f, setF] = useState(null)
-  useEffect(() => { if (s.rows[0]) setF({ ...s.rows[0] }) }, [s.rows])
-  if (!f) return null
-  const set = (k, v) => setF({ ...f, [k]: v })
-  const rp = (k, v) => setF({ ...f, rank_points: { ...f.rank_points, [k]: Number(v) } })
-  const sumW = Number(f.sport_weight) + Number(f.parade_weight) + Number(f.stand_weight)
-  const save = async () => {
-    const { id, ...rest } = f
-    if (!fail((await supabase.from('settings').update(rest).eq('id', 1)).error)) { s.reload(); alert('บันทึกแล้ว') }
-  }
-  const Num = ({ k, label, hint }) => (
-    <label className="block"><span className="label">{label}</span>
-      <input type="number" step="any" className="input w-full mt-1" value={f[k]} onChange={(e) => set(k, e.target.value)} />
-      {hint && <span className="text-xs text-slate-400">{hint}</span>}</label>
-  )
-  return (
-    <div className="space-y-4 max-w-2xl">
-      <div className="card p-5 space-y-4">
-        <label className="block"><span className="label">ชื่องาน</span><input className="input w-full mt-1" value={f.event_name} onChange={(e) => set('event_name', e.target.value)} /></label>
-        <div className="grid grid-cols-3 gap-3">
-          <Num k="sport_weight" label="น้ำหนักกีฬา (%)" /><Num k="parade_weight" label="น้ำหนักขบวน (%)" /><Num k="stand_weight" label="น้ำหนักสแตนด์ (%)" />
-        </div>
-        <p className={`text-xs ${sumW === 100 ? 'text-slate-400' : 'text-amber-600'}`}>รวมน้ำหนัก = {sumW}% {sumW !== 100 && '(ปกติควรเป็น 100)'}</p>
-        <div>
-          <span className="label">คะแนนกีฬาต่ออันดับ</span>
-          <div className="grid grid-cols-4 gap-3 mt-1">
-            {[1, 2, 3, 4].map((n) => (
-              <label key={n} className="block text-xs text-slate-500">ที่ {n}
-                <input type="number" step="any" className="input w-full" value={f.rank_points[n] ?? 0} onChange={(e) => rp(String(n), e.target.value)} /></label>
-            ))}
-          </div>
-        </div>
-        <Num k="bonus_points" label="โบนัสสีที่มีสมาชิกมากสุด (คะแนน)" />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.trim_extremes} onChange={(e) => set('trim_extremes', e.target.checked)} />
-          ตัดคะแนนสูงสุดและต่ำสุดก่อนเฉลี่ย (ใช้เมื่อมีกรรมการ ≥ 5 คนต่อหัวข้อ)</label>
-        <label className="flex items-center gap-2 text-sm font-semibold text-red-600"><input type="checkbox" checked={f.locked} onChange={(e) => set('locked', e.target.checked)} />
-          🔒 ล็อกผล (กรรมการแก้คะแนนไม่ได้ แอดมินยังแก้ได้)</label>
-        <button className="btn-dark" onClick={save}>บันทึกการตั้งค่า</button>
-      </div>
-    </div>
-  )
-}
-
-/* ---------- ประวัติการแก้ไข (Audit Log) ---------- */
 const ACTION = { INSERT: ['ให้คะแนน', 'pill-green'], UPDATE: ['แก้ไข', 'pill-orange'], DELETE: ['ลบ', 'pill-slate'] }
 const ENTITY = { score: 'คะแนน', game: 'ผลกีฬา', settings: 'ตั้งค่า' }
 
@@ -341,10 +492,11 @@ function Audit() {
     let q = supabase.from('audit_log').select('*').order('created_at', { ascending: false }).limit(300)
     if (who) q = q.eq('actor_id', who)
     const { data, error } = await q
-    if (error) { alert(error.message); return }
+    if (fail(error)) return
     setRows(data || [])
   }
   useEffect(() => { load() }, [who])
+  useRealtime(['audit_log'], load)
   const name = (id) => { const p = people.rows.find((x) => x.id === id); return p ? (p.display_name || p.email) : '(ผู้ใช้ที่ถูกลบ)' }
   return (
     <div className="space-y-4">
@@ -354,7 +506,7 @@ function Audit() {
           {people.rows.filter((p) => p.role !== 'pending').map((p) => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
         </select>
         <button className="btn-light" onClick={load}><Icon name="refresh" size={16} /> รีเฟรช</button>
-        <span className="text-sm text-slate-500 ml-auto">แสดงล่าสุด {rows?.length ?? 0} รายการ</span>
+        <span className="text-sm text-slate-500 ml-auto">แสดงล่าสุด {rows?.length ?? 0} รายการ · ลบ/แก้ประวัติไม่ได้</span>
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
@@ -384,18 +536,23 @@ function Audit() {
   )
 }
 
-export default function Admin({ tab }) {
-  const [me, setMe] = useState(null)
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => setMe(data.user?.id)) }, [])
+export function SettingsPage({ sub, me }) {
+  const tabs = [['general', 'ทั่วไป'], ['users', 'ผู้ใช้และสิทธิ์'], ['audit', 'ประวัติการแก้ไข']]
+  const active = tabs.some((t) => t[0] === sub) ? sub : 'general'
+  const [pending, setPending] = useState(0)
+  useEffect(() => { supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending').then(({ count }) => setPending(count || 0)) }, [active])
   return (
-    <div>
-      {tab === 'dash' && <Dashboard />}
-      {tab === 'teams' && <Teams />}
-      {tab === 'games' && <Games userId={me} />}
-      {tab === 'criteria' && <Criteria />}
-      {tab === 'judges' && <Judges me={me} />}
-      {tab === 'audit' && <Audit />}
-      {tab === 'settings' && <Settings />}
+    <div className="space-y-5">
+      <div className="seg max-w-xl">
+        {tabs.map(([k, l]) => (
+          <a key={k} href={`#/settings/${k}`} className={`seg-item ${active === k ? 'seg-item-on' : ''}`}>
+            {l}{k === 'users' && pending > 0 && <span className="count">{pending}</span>}
+          </a>
+        ))}
+      </div>
+      {active === 'general' && <General />}
+      {active === 'users' && <Users me={me} />}
+      {active === 'audit' && <Audit />}
     </div>
   )
 }

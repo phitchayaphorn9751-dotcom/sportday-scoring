@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -11,6 +11,16 @@ export const signInGoogle = () =>
     provider: 'google',
     options: { redirectTo: window.location.origin + window.location.pathname },
   })
+
+/** แจ้งเตือนแบบ pop-up (toast) type: ok | err | info */
+export const notify = (msg, type = 'ok') =>
+  window.dispatchEvent(new CustomEvent('toast', { detail: { msg, type } }))
+
+/** แจ้ง error ถ้ามี (คืน true เมื่อมี error) */
+export const fail = (error) => {
+  if (error) { notify(error.message, 'err'); return true }
+  return false
+}
 
 /** โหลดทั้งตารางแล้วเรียงตามคอลัมน์ที่กำหนด */
 export function useRows(table, orderBy = 'created_at') {
@@ -26,4 +36,16 @@ export function useRows(table, orderBy = 'created_at') {
   return { rows, reload, loading }
 }
 
-export const fail = (error) => { if (error) { alert(error.message); return true } return false }
+/** ฟังการเปลี่ยนแปลงของตารางแบบ realtime แล้วเรียก callback (หน่วงเล็กน้อยกันเรียกรัว) */
+export function useRealtime(tables, cb) {
+  const ref = useRef(cb)
+  ref.current = cb
+  useEffect(() => {
+    let timer
+    const fire = () => { clearTimeout(timer); timer = setTimeout(() => ref.current(), 300) }
+    const ch = supabase.channel('rt-' + Math.random().toString(36).slice(2))
+    tables.forEach((t) => ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, fire))
+    ch.subscribe()
+    return () => { clearTimeout(timer); supabase.removeChannel(ch) }
+  }, [])
+}

@@ -1,6 +1,9 @@
-// ระบบสุ่มจับคู่แบบแพ้คัดออก (single elimination) ต่อ 1 เกมกีฬา
+// ระบบจับคู่แบบแพ้คัดออก (single elimination) ต่อ 1 เกม — สุ่ม หรือ จับคู่เอง
 // 4 สี: รอบ 1 (รองชนะเลิศ) 2 คู่ → รอบ 2 (ชิงชนะเลิศ)
-// ถ้าจำนวนสีไม่ใช่ 2/4/8 จะมีสีที่ได้ "บาย" (ผ่านเข้ารอบถัดไปเลย)
+// จำนวนสีที่ไม่ใช่ 2/4/8 จะมี "บาย" (ผ่านเข้ารอบถัดไปทันที) ไว้ที่ช่องแรกๆ ของรอบ 1 (is_bye)
+//
+// หลักคิด: ข้อมูลที่เป็นต้นทางมีแค่ (1) สีที่วางในรอบ 1 และ (2) ผู้ชนะที่กดเลือก
+// ส่วนที่เหลือ (สีที่ขึ้นรอบถัดไป, บาย, ล้างผลที่ใช้ไม่ได้) คำนวณใหม่ด้วย normalize() เสมอ
 
 /** สุ่มเลขจำนวนเต็ม 0..n-1 อย่างเที่ยงตรง (ไม่เอนเอียง) */
 function randInt(n) {
@@ -27,49 +30,83 @@ export function roundName(round, R) {
   return `รอบ ${round}`
 }
 
-/** ผลักผู้ชนะ/ทีมขึ้นรอบถัดไป (แก้ list ในที่) */
-function propagate(list, R, m, team) {
-  m.winner = team
-  if (m.round >= R) return
-  const nx = list.find((x) => x.round === m.round + 1 && x.slot === Math.floor(m.slot / 2))
-  const key = m.slot % 2 === 0 ? 'team_a' : 'team_b'
-  const old = nx[key]
-  if (old === team) return
-  nx[key] = team
-  // ถ้าทีมเก่าที่เคยเข้ารอบถัดไปชนะไปแล้ว → ผลนั้นเป็นโมฆะ ต้องล้างต่อเนื่อง
-  if (nx.winner && nx.winner === old) propagate(list, R, nx, null)
-}
-
-/** สร้างแผนผังใหม่จากรายชื่อสี (สุ่มลำดับ) คืนค่าเป็น rows พร้อม id สำหรับ insert */
-export function buildBracket(gameId, teamIds) {
-  const n = teamIds.length
+/** แผนผังเปล่า (ยังไม่ได้วางสี) สำหรับ n สี */
+export function emptyBracket(gameId, n) {
   const R = roundCount(n)
   const size = 2 ** R
   const byes = size - n
-  const t = shuffle(teamIds)
   const list = []
   for (let r = 1; r <= R; r++) {
     for (let s = 0; s < size / 2 ** r; s++) {
-      list.push({ id: crypto.randomUUID(), game_id: gameId, round: r, slot: s, team_a: null, team_b: null, winner: null })
+      list.push({ id: crypto.randomUUID(), game_id: gameId, round: r, slot: s, team_a: null, team_b: null, winner: null, is_bye: r === 1 && s < byes })
     }
   }
-  const get = (r, s) => list.find((m) => m.round === r && m.slot === s)
-  let i = 0
-  for (let s = 0; s < size / 2; s++) {
-    const m = get(1, s)
-    m.team_a = t[i++]
-    m.team_b = s < byes ? null : t[i++]
-  }
-  for (let s = 0; s < byes; s++) { const m = get(1, s); propagate(list, R, m, m.team_a) } // บายผ่านเข้ารอบทันที
   return list
 }
 
-/** กำหนด/ยกเลิกผู้ชนะของคู่หนึ่ง คืน list ใหม่ (ล้างผลที่ขึ้นกับคู่นี้ให้อัตโนมัติ) */
+/** คำนวณสถานะที่เหลือทั้งหมดใหม่จากสีในรอบ 1 + ผู้ชนะที่เลือกไว้ */
+export function normalize(list) {
+  const ms = list.map((m) => ({ ...m }))
+  if (!ms.length) return ms
+  const R = Math.max(...ms.map((m) => m.round))
+  const get = (r, s) => ms.find((m) => m.round === r && m.slot === s)
+  for (let r = 1; r <= R; r++) {
+    for (const m of ms.filter((x) => x.round === r)) {
+      if (r > 1) {
+        m.team_a = get(r - 1, 2 * m.slot)?.winner || null
+        m.team_b = get(r - 1, 2 * m.slot + 1)?.winner || null
+      } else if (m.is_bye) {
+        m.team_b = null
+      }
+      if (m.is_bye) m.winner = m.team_a || null // บาย: ผ่านเข้ารอบทันที
+      else if (m.winner && m.winner !== m.team_a && m.winner !== m.team_b) m.winner = null
+    }
+  }
+  return ms
+}
+
+/** วางสีลงช่องของรอบ 1 (จับคู่เอง) — ถ้าสีนั้นอยู่ช่องอื่นอยู่แล้วจะย้ายออกมา */
+export function placeTeam(list, matchId, key, teamId) {
+  const ms = list.map((m) => ({ ...m }))
+  if (teamId) {
+    for (const m of ms) {
+      if (m.round !== 1) continue
+      if (m.team_a === teamId) m.team_a = null
+      if (m.team_b === teamId) m.team_b = null
+    }
+  }
+  const target = ms.find((m) => m.id === matchId)
+  if (!target || target.round !== 1 || (key === 'team_b' && target.is_bye)) return normalize(list)
+  target[key] = teamId || null
+  return normalize(ms)
+}
+
+/** สุ่มเติมเฉพาะช่องรอบ 1 ที่ยังว่าง ด้วยสีที่ยังไม่ได้ลง (สีที่ลงไว้แล้วไม่ถูกแตะ) */
+export function fillRandom(list, teamIds) {
+  const ms = list.map((m) => ({ ...m }))
+  const r1 = ms.filter((m) => m.round === 1).sort((a, b) => a.slot - b.slot)
+  const placed = new Set(r1.flatMap((m) => [m.team_a, m.team_b]).filter(Boolean))
+  const pool = shuffle(teamIds.filter((id) => !placed.has(id)))
+  for (const m of r1) {
+    if (!m.team_a && pool.length) m.team_a = pool.pop()
+    if (!m.is_bye && !m.team_b && pool.length) m.team_b = pool.pop()
+  }
+  return normalize(ms)
+}
+
+/** สุ่มจับคู่ใหม่ทั้งหมด */
+export function buildBracket(gameId, teamIds) {
+  return fillRandom(emptyBracket(gameId, teamIds.length), teamIds)
+}
+
+/** กำหนด/ยกเลิกผู้ชนะของคู่หนึ่ง (ต้องมีสีครบทั้งสองฝั่ง) */
 export function applyWinner(list, matchId, teamId) {
   const ms = list.map((m) => ({ ...m }))
-  const R = Math.max(...ms.map((m) => m.round))
-  propagate(ms, R, ms.find((m) => m.id === matchId), teamId)
-  return ms
+  const m = ms.find((x) => x.id === matchId)
+  if (!m || m.is_bye || !m.team_a || !m.team_b) return normalize(list)
+  if (teamId && teamId !== m.team_a && teamId !== m.team_b) return normalize(list)
+  m.winner = teamId || null
+  return normalize(ms)
 }
 
 /** อันดับที่ได้จากแผนผัง: ชนะเลิศ=1, แพ้ชิง=2, แพ้รอบรอง=3 (ที่ 3-4 ร่วมกัน), แพ้ก่อนหน้า=5 */

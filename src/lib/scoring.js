@@ -1,4 +1,7 @@
 // สูตรคำนวณคะแนนทั้งหมด (ทำงานฝั่งหน้าเว็บ แอดมินเท่านั้นที่ดึงคะแนนครบทุกคนได้)
+// แต่ละ "ส่วน" (section) มีสัดส่วน % ของตัวเอง:
+//   kind = rank     → รวมคะแนนจากอันดับในทุกเกมของส่วนนั้น ÷ (จำนวนเกม × คะแนนที่ 1) × สัดส่วน
+//   kind = criteria → เฉลี่ยคะแนนกรรมการต่อหัวข้อ รวมกัน ÷ คะแนนเต็ม × สัดส่วน
 
 const sum = (a) => a.reduce((s, x) => s + x, 0)
 
@@ -9,40 +12,41 @@ export function averageScore(values, trim) {
   return v.length ? sum(v) / v.length : 0
 }
 
-/** คะแนนส่วนขบวน/สแตนด์ของ 1 สี → ปรับเป็นสัดส่วนตามน้ำหนัก (เช่น 20%) */
-function sectionScore(teamId, section, criteria, scores, settings) {
-  const cs = criteria.filter((c) => c.section === section)
+function rankPart(team, sec, games, results) {
+  const rp = sec.rank_points || {}
+  const gs = games.filter((g) => g.section_id === sec.id)
+  const ids = new Set(gs.map((g) => g.id))
+  const max = gs.length * Number(rp['1'] || 0)
+  const raw = sum(results.filter((r) => r.team_id === team.id && ids.has(r.game_id)).map((r) => Number(rp[String(r.rank)] || 0)))
+  return { raw, max, pct: max ? (raw / max) * Number(sec.weight) : 0 }
+}
+
+function criteriaPart(team, sec, criteria, scores, trim) {
+  const cs = criteria.filter((c) => c.section_id === sec.id)
   const max = sum(cs.map((c) => Number(c.max_score)))
   let raw = 0
   for (const c of cs) {
-    const vals = scores
-      .filter((s) => s.team_id === teamId && s.criterion_id === c.id)
-      .map((s) => Number(s.score))
-    raw += averageScore(vals, settings.trim_extremes)
+    const vals = scores.filter((s) => s.team_id === team.id && s.criterion_id === c.id).map((s) => Number(s.score))
+    raw += averageScore(vals, trim)
   }
-  const weight = Number(settings[`${section}_weight`])
-  return { raw, max, pct: max ? (raw / max) * weight : 0 }
+  return { raw, max, pct: max ? (raw / max) * Number(sec.weight) : 0 }
 }
 
-export function computeStandings({ teams, games, results, criteria, scores, settings }) {
+export function computeStandings({ teams, sections, games, results, criteria, scores, settings }) {
   if (!settings) return []
-  const rp = settings.rank_points || {}
-  const sportMax = games.length * Number(rp['1'] || 0)
   const maxMembers = Math.max(0, ...teams.map((t) => Number(t.member_count)))
 
   const rows = teams.map((t) => {
-    const sportRaw = sum(
-      results.filter((r) => r.team_id === t.id).map((r) => Number(rp[String(r.rank)] || 0)),
-    )
-    const sport = sportMax ? (sportRaw / sportMax) * Number(settings.sport_weight) : 0
-    const parade = sectionScore(t.id, 'parade', criteria, scores, settings)
-    const stand = sectionScore(t.id, 'stand', criteria, scores, settings)
+    const parts = sections.map((sec) => ({
+      section: sec,
+      ...(sec.kind === 'rank' ? rankPart(t, sec, games, results) : criteriaPart(t, sec, criteria, scores, settings.trim_extremes)),
+    }))
     const gets = settings.bonus_mode === 'manual'
       ? Boolean(t.bonus_manual)
       : maxMembers > 0 && Number(t.member_count) === maxMembers
     const bonus = gets ? Number(settings.bonus_points) : 0
-    const total = sport + parade.pct + stand.pct + bonus
-    return { team: t, sportRaw, sportMax, sport, parade, stand, bonus, total }
+    const total = sum(parts.map((p) => p.pct)) + bonus
+    return { team: t, parts, bonus, total }
   })
 
   const sorted = [...rows].sort((a, b) => b.total - a.total)

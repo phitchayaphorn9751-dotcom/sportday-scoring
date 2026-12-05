@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { configured, supabase, signInGoogle } from './lib/supabase'
 import Icon from './Icon.jsx'
 import Judge from './pages/Judge.jsx'
-import Admin from './pages/Admin.jsx'
+import { Dashboard, CriteriaPage, TeamsPage, SettingsPage } from './pages/Admin.jsx'
+import Toaster from './Toast.jsx'
 
 function useHash() {
   const [h, setH] = useState(window.location.hash)
@@ -115,37 +116,39 @@ function Pending({ profile, reload }) {
   )
 }
 
-/* ---------- โครงหน้าหลัก (เมนูซ้าย + เนื้อหา) ---------- */
-const ADMIN_NAV = [
-  ['dash', 'สรุปคะแนน', 'grid'],
-  ['teams', 'สี / ทีม', 'users'],
-  ['games', 'เกมกีฬา', 'trophy'],
-  ['criteria', 'หัวข้อประเมิน', 'list'],
-  ['judges', 'กรรมการ', 'judge'],
-  ['audit', 'ประวัติการแก้ไข', 'history'],
-  ['settings', 'ตั้งค่า', 'sliders'],
+/* ---------- โครงหน้าหลัก (เมนูซ้าย + เนื้อหา + แถบล่างบนมือถือ) ---------- */
+// [key, ชื่อเมนู, ไอคอน, เฉพาะแอดมิน]
+const NAV = [
+  ['dash', 'Dashboard', 'grid', true],
+  ['score', 'กรอกคะแนน', 'edit', false],
+  ['criteria', 'เกณฑ์การให้คะแนน', 'list', true],
+  ['teams', 'ทีม / สี', 'users', true],
+  ['settings', 'Setting', 'sliders', true],
 ]
 const TITLES = {
-  dash: ['สรุปคะแนนรวม', 'คำนวณสดจากคะแนนทั้งหมด · เห็นได้เฉพาะแอดมิน'],
-  teams: ['สี / ทีม', 'จำนวนสมาชิกใช้คิดโบนัสสีที่มีสมาชิกมากสุด'],
-  games: ['เกมกีฬา', 'เพิ่ม ลบ เปลี่ยนชื่อเกม และกรอกอันดับของแต่ละสี'],
-  criteria: ['หัวข้อประเมิน', 'ขบวนและสแตนด์ · แก้ชื่อ คำอธิบาย และคะแนนเต็ม'],
-  judges: ['กรรมการ', 'อนุมัติผู้ใช้ที่ล็อกอินเข้ามา และกำหนดสิทธิ์การให้คะแนน'],
-  audit: ['ประวัติการแก้ไข', 'ใครบันทึกหรือแก้คะแนนอะไร เมื่อไหร่ · ดูย้อนหลังได้ ลบไม่ได้'],
-  settings: ['ตั้งค่ากติกา', 'น้ำหนักคะแนน คะแนนต่ออันดับ โบนัส และการล็อกผล'],
-  score: ['กรอกคะแนน', 'ให้คะแนนเฉพาะส่วนที่คุณได้รับสิทธิ์'],
+  dash: ['Dashboard', 'ผลคะแนนแบบสด · ซ่อน/แสดงอันดับได้ · เห็นได้เฉพาะแอดมิน'],
+  score: ['กรอกคะแนน', 'เลือกส่วนด้านบน แล้วให้คะแนนเฉพาะส่วนที่คุณได้รับสิทธิ์'],
+  criteria: ['เกณฑ์การให้คะแนน', 'เพิ่ม/ลบ/แก้ส่วน เกม หัวข้อประเมิน สัดส่วน และคะแนนต่ออันดับ'],
+  teams: ['ทีม / สี', 'ชื่อสี โค้ดสี โลโก้ จำนวนสมาชิก และโบนัสพิเศษ'],
+  settings: ['Setting', 'ชื่องาน · ผู้ใช้และสิทธิ์ · ประวัติการแก้ไข · ปิดรับคะแนน'],
 }
 
 function Shell({ profile }) {
   const hash = useHash()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(0)
+  const [event, setEvent] = useState({ event_name: '', event_detail: '' })
+  const [me, setMe] = useState(null)
   const isAdmin = profile.role === 'admin'
 
-  const m = hash.match(/^#\/admin\/?(\w+)?/)
-  const tab = isAdmin && m ? (ADMIN_NAV.some((n) => n[0] === m[1]) ? m[1] : 'dash') : 'score'
+  const [seg1, seg2] = hash.replace(/^#\/?/, '').split('/')
+  const tab = isAdmin ? (NAV.some((n) => n[0] === seg1) ? seg1 : 'dash') : 'score'
 
   useEffect(() => { setOpen(false) }, [hash])
+  useEffect(() => { setMe(profile.id) }, [profile.id])
+  useEffect(() => {
+    supabase.from('settings').select('event_name,event_detail').eq('id', 1).maybeSingle().then(({ data }) => data && setEvent(data))
+  }, [hash])
   useEffect(() => {
     if (!isAdmin) return
     supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending')
@@ -154,59 +157,45 @@ function Shell({ profile }) {
 
   const initials = (profile.display_name || profile.email || '?').trim().slice(0, 2).toUpperCase()
   const [title, sub] = TITLES[tab]
+  const items = NAV.filter((n) => isAdmin || !n[3])
+
+  const Avatar = ({ cls }) => profile.avatar_url
+    ? <img src={profile.avatar_url} alt="" className={cls} referrerPolicy="no-referrer" />
+    : <div className={`${cls} bg-orange-100 text-orange-600 font-bold grid place-items-center`}>{initials}</div>
 
   const bottom = isAdmin
-    ? [
-        { label: 'สรุป', icon: 'grid', href: '#/admin/dash', on: tab === 'dash' },
-        { label: 'เกม', icon: 'trophy', href: '#/admin/games', on: tab === 'games' },
-        { label: 'กรอกคะแนน', icon: 'edit', href: '#/', on: tab === 'score' },
-        { label: 'กรรมการ', icon: 'judge', href: '#/admin/judges', on: tab === 'judges', badge: pending },
-        { label: 'เพิ่มเติม', icon: 'menu', onClick: () => setOpen(true), on: open || ['teams', 'criteria', 'audit', 'settings'].includes(tab) },
-      ]
+    ? items.map(([k, label, icon]) => ({ label: k === 'criteria' ? 'เกณฑ์' : k === 'score' ? 'กรอกคะแนน' : label, icon, href: `#/${k}`, on: tab === k, badge: k === 'settings' ? pending : 0 }))
     : [
-        { label: 'กรอกคะแนน', icon: 'edit', href: '#/', on: true },
+        { label: 'กรอกคะแนน', icon: 'edit', href: '#/score', on: true },
         { label: 'ออกจากระบบ', icon: 'logout', onClick: () => supabase.auth.signOut(), on: false },
       ]
-
-  const Item = ({ href, on, icon, children, badge }) => (
-    <a href={href} className={`nav-item ${on ? 'nav-on' : ''}`}>
-      <Icon name={icon} />
-      <span className="flex-1">{children}</span>
-      {badge > 0 && <span className={`count ${on ? '!bg-white !text-orange-600' : ''}`}>{badge}</span>}
-    </a>
-  )
 
   return (
     <div className="min-h-screen">
       {/* แถบบน (มือถือ) */}
       <div className="lg:hidden sticky top-0 z-20 bg-white border-b border-slate-200 h-16 px-4 flex items-center justify-between">
         <Brand size="sm" />
-        {open && <button className="p-2 rounded-xl hover:bg-slate-100" onClick={() => setOpen(false)} aria-label="ปิดเมนู"><Icon name="close" /></button>}
+        <button className="rounded-xl" onClick={() => setOpen(!open)} aria-label="บัญชีผู้ใช้">
+          {open ? <span className="p-2 block"><Icon name="close" /></span> : <Avatar cls="w-10 h-10 rounded-xl" />}
+        </button>
       </div>
       {open && <div className="lg:hidden fixed inset-0 z-[25] bg-slate-900/30" onClick={() => setOpen(false)} />}
 
       <aside className={`fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-slate-200 flex flex-col transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="px-7 pt-8 pb-6 hidden lg:block"><Brand /></div>
         <nav className="flex-1 overflow-y-auto px-4 pt-4 lg:pt-0 space-y-1">
-          {isAdmin && (
-            <>
-              <div className="label px-5 pt-3 pb-2">ADMIN</div>
-              {ADMIN_NAV.map(([k, label, icon]) => (
-                <Item key={k} href={`#/admin/${k}`} on={tab === k} icon={icon} badge={k === 'judges' ? pending : 0}>{label}</Item>
-              ))}
-              <div className="label px-5 pt-6 pb-2">การให้คะแนน</div>
-            </>
-          )}
-          {!isAdmin && <div className="label px-5 pt-3 pb-2">กรรมการ</div>}
-          <Item href="#/" on={tab === 'score'} icon="edit">กรอกคะแนน</Item>
+          <div className="label px-5 pt-3 pb-2">{isAdmin ? 'ADMIN' : 'กรรมการ'}</div>
+          {items.map(([k, label, icon]) => (
+            <a key={k} href={`#/${k}`} className={`nav-item ${tab === k ? 'nav-on' : ''}`}>
+              <Icon name={icon} />
+              <span className="flex-1">{label}</span>
+              {k === 'settings' && pending > 0 && <span className={`count ${tab === k ? '!bg-white !text-orange-600' : ''}`}>{pending}</span>}
+            </a>
+          ))}
         </nav>
         <div className="p-4 border-t border-slate-100">
           <div className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3">
-            {profile.avatar_url ? (
-              <img src={profile.avatar_url} alt="" className="w-11 h-11 rounded-xl" referrerPolicy="no-referrer" />
-            ) : (
-              <div className="w-11 h-11 rounded-xl bg-orange-100 text-orange-600 font-bold grid place-items-center">{initials}</div>
-            )}
+            <Avatar cls="w-11 h-11 rounded-xl" />
             <div className="min-w-0">
               <div className="text-sm font-bold truncate">{profile.display_name || profile.email}</div>
               <div className="text-xs text-slate-500">{isAdmin ? 'Super Admin' : 'กรรมการ'}</div>
@@ -223,12 +212,17 @@ function Shell({ profile }) {
           <div className="flex items-start gap-4">
             <div className="w-2.5 h-11 rounded-full bg-orange-500 mt-1" />
             <div>
+              {event.event_name && <div className="label !text-orange-500">{event.event_name}</div>}
               <h1 className="text-3xl lg:text-4xl font-extrabold leading-tight">{title}</h1>
-              <p className="text-sm text-slate-500 mt-1">{sub}</p>
+              <p className="text-sm text-slate-500 mt-1">{tab === 'score' && event.event_detail ? event.event_detail : sub}</p>
             </div>
           </div>
           <div className="mt-8">
-            {tab === 'score' ? <Judge profile={profile} /> : <Admin tab={tab} />}
+            {tab === 'score' && <Judge profile={profile} />}
+            {tab === 'dash' && <Dashboard />}
+            {tab === 'criteria' && <CriteriaPage />}
+            {tab === 'teams' && <TeamsPage />}
+            {tab === 'settings' && <SettingsPage sub={seg2} me={me} />}
           </div>
         </div>
       </main>
@@ -258,7 +252,7 @@ function Shell({ profile }) {
   )
 }
 
-export default function App() {
+function AppInner() {
   const { session, profile, loading, error, reload } = useAuth()
 
   if (!configured) return <Setup />
@@ -282,4 +276,13 @@ export default function App() {
   )
   if (profile.role === 'pending') return <Pending profile={profile} reload={reload} />
   return <Shell profile={profile} />
+}
+
+export default function App() {
+  return (
+    <>
+      <Toaster />
+      <AppInner />
+    </>
+  )
 }
