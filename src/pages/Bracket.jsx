@@ -103,9 +103,10 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
           {canDraw ? 'ยังไม่ได้จับคู่ กด "สุ่มจับคู่" เพื่อจับสลาก หรือ "จับคู่เอง" เพื่อเลือกสีใส่แต่ละช่อง' : 'แอดมินยังไม่ได้จับคู่ของเกมนี้'}
         </p>
       ) : (
-        <>
+        <div className="mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:gap-6 lg:items-start">
+          <div className="min-w-0">
           {/* แผนผังแนวต้นไม้: ผู้ชนะอยู่บนสุด ลงมาเป็นคู่ชิง และสีรอบแรกอยู่ล่างสุด กดชื่อสีเพื่อเลือกให้ชนะ/ขึ้นไปรอบถัดไป */}
-          <div className="mt-4 overflow-x-auto pb-2">
+          <div className="overflow-x-auto pb-2">
             <div style={{ minWidth: `${2 ** R * 6.5}rem` }}>
               {(() => {
                 const N = 2 ** R
@@ -186,19 +187,26 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
           <p className="text-xs text-slate-400 mt-1">
             {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : 'กดที่ชื่อสีของผู้ชนะในแต่ละคู่ (กดซ้ำเพื่อยกเลิก) · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
           </p>
-          {ranks.size > 0 && (
-            <div className="mt-3 flex flex-col items-start gap-2 text-sm">
+          </div>
+          {/* โซนอันดับ: จอใหญ่อยู่ด้านขวา จอเล็กอยู่ใต้แผนผัง */}
+          <aside className="mt-4 lg:mt-0 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+            <div className="label mb-3">อันดับ</div>
+            <div className="flex flex-col gap-2 text-sm">
               {[
-                ['🥇', 1, byRank(1)[0], 'pill-orange'],
-                ['🥈', 2, byRank(2)[0], 'pill-blue'],
-                ['🥉', 3, byRank(3)[0], 'pill-green'],
-                ['🏅', 4, byRank(3)[1], 'pill-green'],
-              ].filter(([, , name]) => name).map(([medal, n, name, cls]) => (
-                <span key={n} className={`pill ${cls}`}>{medal} {n} · {name}</span>
+                ['🥇', 1, byRank(1)[0], 'bg-orange-100 text-orange-700'],
+                ['🥈', 2, byRank(2)[0], 'bg-blue-100 text-blue-700'],
+                ['🥉', 3, byRank(3)[0], 'bg-emerald-100 text-emerald-700'],
+                ['🏅', 4, byRank(3)[1], 'bg-emerald-100 text-emerald-700'],
+              ].map(([medal, n, name, cls]) => (
+                <div key={n} className={`flex items-center gap-2 rounded-xl px-3 py-2.5 font-bold ${name ? cls : 'bg-white text-slate-300 border border-dashed border-slate-200'}`}>
+                  <span className="text-lg leading-none">{medal}</span>
+                  <span className="text-xs opacity-70">{n}</span>
+                  <span className="truncate">{name || 'ยังไม่มี'}</span>
+                </div>
               ))}
             </div>
-          )}
-        </>
+          </aside>
+        </div>
       )}
     </div>
   )
