@@ -178,7 +178,7 @@ function Shell({ profile }) {
           {open ? <span className="p-2 block"><Icon name="close" /></span> : <Avatar cls="w-10 h-10 rounded-xl" />}
         </button>
       </div>
-      {open && <div className="lg:hidden fixed inset-0 z-[25] bg-black/60" onClick={() => setOpen(false)} />}
+      {open && <div className="lg:hidden fixed inset-0 z-[25] bg-slate-900/30" onClick={() => setOpen(false)} />}
 
       <aside className={`fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-slate-200 flex flex-col transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="px-7 pt-8 pb-6 hidden lg:block"><Brand /></div>
@@ -188,7 +188,7 @@ function Shell({ profile }) {
             <a key={k} href={`#/${k}`} className={`nav-item ${tab === k ? 'nav-on' : ''}`}>
               <Icon name={icon} />
               <span className="flex-1">{label}</span>
-              {k === 'settings' && pending > 0 && <span className={`count ${tab === k ? '!bg-white !text-[#c8102e]' : ''}`}>{pending}</span>}
+              {k === 'settings' && pending > 0 && <span className={`count ${tab === k ? '!bg-white !text-orange-600' : ''}`}>{pending}</span>}
             </a>
           ))}
         </nav>

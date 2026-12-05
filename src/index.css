@@ -3,23 +3,9 @@
 @theme {
   --font-sans: 'Inter', 'Kanit', sans-serif;
   --font-display: 'Kanit', 'Inter', sans-serif;
-
-  /* ธีมมืดคริสต์มาส: พลิกสเกล slate (ขาว→มืด) และเปลี่ยน orange เป็นแดงคริสต์มาส */
-  --color-slate-50: #12301f;  --color-slate-100: #17382a; --color-slate-200: #24503a; --color-slate-300: #2f6148;
-  --color-slate-400: #8fbfa3; --color-slate-500: #a9d1b9; --color-slate-600: #c3e0cf; --color-slate-700: #d9ede1;
-  --color-slate-800: #e9f5ee; --color-slate-900: #f6fbf8;
-  --color-orange-50: #3b1217; --color-orange-100: #4a1a20; --color-orange-200: #7a2a33; --color-orange-300: #e5545c;
-  --color-orange-400: #e5484d; --color-orange-500: #c8102e; --color-orange-600: #ff6b73; --color-orange-700: #ff9aa0;
-  --color-red-50: #3b1217; --color-red-100: #4a1a20; --color-red-200: #7a2a33; --color-red-500: #ff6b73; --color-red-600: #ff8a90; --color-red-700: #ffa3a8;
-  --color-emerald-50: #10331f; --color-emerald-100: #12432a; --color-emerald-200: #1f6b45; --color-emerald-300: #6ee7a0;
-  --color-emerald-600: #4ade80; --color-emerald-700: #6ee7a0; --color-emerald-800: #86efac;
-  --color-blue-100: #11304d; --color-blue-600: #7cc0ff; --color-blue-700: #9fd0ff;
-  --color-amber-50: #3a2c0c; --color-amber-200: #7a5a14; --color-amber-700: #fcd34d;
 }
 
-:root { --bg: #07150f; --surface: #0e2419; --surface-2: #0a1c13; color-scheme: dark; }
-
-body { background: radial-gradient(1200px 500px at 85% -10%, rgba(200,16,46,.16), transparent 60%), radial-gradient(900px 500px at -10% 0%, rgba(22,91,51,.35), transparent 60%), var(--bg); background-attachment: fixed; color: #e9f5ee; font-family: 'Inter', 'Kanit', sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: #ffffff; color: #0f172a; font-family: 'Inter', 'Kanit', sans-serif; -webkit-font-smoothing: antialiased; }
 h1, h2, h3 { font-family: 'Kanit', 'Inter', sans-serif; }
 
 .card { @apply bg-white rounded-3xl border border-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.04)]; }
@@ -47,26 +33,3 @@ h1, h2, h3 { font-family: 'Kanit', 'Inter', sans-serif; }
 /* เมนูข้าง */
 .nav-item { @apply flex items-center gap-4 rounded-2xl px-5 py-3.5 text-[15px] font-semibold text-slate-500 transition hover:bg-slate-50 hover:text-slate-900; }
 .nav-on { @apply bg-orange-500 text-white shadow-lg shadow-orange-500/30 hover:bg-orange-500 hover:text-white; }
-
-/* ---- ธีมมืด: พื้นผิว/ฟอร์ม ---- */
-.bg-white { background-color: var(--surface); }
-.bg-white\/95 { background-color: rgba(14, 36, 25, .95); }
-.bg-white\/70 { background-color: rgba(255, 255, 255, .12); }
-input, select, textarea { color: inherit; color-scheme: dark; }
-.input { background-color: var(--surface-2); }
-.input::placeholder, textarea::placeholder { color: #6f9983; }
-select option { background: #0e2419; color: #e9f5ee; }
-.seg-item-on { background-color: #1d4a33; }
-.card { box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 8px 24px rgba(0,0,0,.25); }
-.btn-dark { @apply hover:brightness-110 hover:bg-orange-500; }
-
-/* แถบโคมไฟคริสต์มาสบนสุดของหน้า */
-body::before {
-  content: ''; position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 60;
-  background: repeating-linear-gradient(90deg, #c8102e 0 24px, #f6fbf8 24px 36px, #165b33 36px 60px, #f6fbf8 60px 72px);
-}
-::selection { background: rgba(200,16,46,.5); color: #fff; }
-.card, .btn-light, .btn-danger { background-color: var(--surface); }
-.btn-light:hover { background-color: var(--color-slate-100); }
-.btn-danger:hover { background-color: var(--color-red-50); }
-.seg { background-color: rgba(10, 28, 19, .8); }
