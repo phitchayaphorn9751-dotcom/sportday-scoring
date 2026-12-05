@@ -187,7 +187,7 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
             {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : 'กดที่ชื่อสีของผู้ชนะในแต่ละคู่ (กดซ้ำเพื่อยกเลิก) · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
           </p>
           {ranks.size > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            <div className="mt-3 flex flex-col items-start gap-2 text-sm">
               {byRank(1).length > 0 && <span className="pill pill-orange">🏆 ที่ 1: {byRank(1).join(', ')}</span>}
               {byRank(2).length > 0 && <span className="pill pill-blue">ที่ 2: {byRank(2).join(', ')}</span>}
               {byRank(3).length > 0 && <span className="pill pill-green">ที่ 3–4: {byRank(3).join(', ')}</span>}
