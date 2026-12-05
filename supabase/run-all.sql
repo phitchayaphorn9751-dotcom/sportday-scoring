@@ -1,0 +1,252 @@
+-- =====================================================================
+-- Migration 2: หมายเหตุคะแนน, โลโก้สี, ประวัติการแก้ไข (Audit Log)
+-- รันครั้งเดียวใน Supabase > SQL Editor (รันซ้ำได้ ไม่พัง)
+-- =====================================================================
+alter table scores add column if not exists note text;
+alter table teams  add column if not exists logo_url text;
+
+create table if not exists audit_log (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  actor_id uuid references profiles on delete set null,
+  action text not null,            -- INSERT | UPDATE | DELETE
+  entity text not null,            -- score | game | settings
+  team_name text,
+  label text,                      -- หัวข้อ/เกมที่แก้
+  old_value text,
+  new_value text
+);
+create index if not exists audit_log_created_idx on audit_log (created_at desc);
+alter table audit_log enable row level security;
+drop policy if exists audit_read on audit_log;
+create policy audit_read on audit_log for select using (is_admin());   -- แอดมินอ่านได้อย่างเดียว ไม่มีใครแก้/ลบได้
+grant select on audit_log to authenticated;
+
+-- บันทึกการเพิ่ม/แก้/ลบ คะแนนขบวน-สแตนด์
+create or replace function log_score() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r scores; t text; c text;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  if tg_op = 'UPDATE' and old.score = new.score and old.note is not distinct from new.note then return r; end if;
+  select name into t from teams where id = r.team_id;
+  select (case section when 'parade' then 'ขบวน' else 'สแตนด์' end) || ' · ' || name into c from criteria where id = r.criterion_id;
+  insert into audit_log (actor_id, action, entity, team_name, label, old_value, new_value)
+  values (auth.uid(), tg_op, 'score', t, c,
+          case when tg_op <> 'INSERT' then old.score::text end,
+          case when tg_op <> 'DELETE' then new.score::text end);
+  return r;
+end $$;
+drop trigger if exists scores_audit on scores;
+create trigger scores_audit after insert or update or delete on scores
+  for each row execute function log_score();
+
+-- บันทึกการแก้อันดับกีฬา
+create or replace function log_game_result() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r game_results; t text; g text;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  if tg_op = 'UPDATE' and old.rank = new.rank then return r; end if;
+  select name into t from teams where id = r.team_id;
+  select name into g from games where id = r.game_id;
+  insert into audit_log (actor_id, action, entity, team_name, label, old_value, new_value)
+  values (auth.uid(), tg_op, 'game', t, g,
+          case when tg_op <> 'INSERT' then 'ที่ ' || old.rank end,
+          case when tg_op <> 'DELETE' then 'ที่ ' || new.rank end);
+  return r;
+end $$;
+drop trigger if exists game_results_audit on game_results;
+create trigger game_results_audit after insert or update or delete on game_results
+  for each row execute function log_game_result();
+
+-- บันทึกการล็อกผล / แก้ตั้งค่า
+create or replace function log_settings() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.locked is distinct from new.locked then
+    insert into audit_log (actor_id, action, entity, label, old_value, new_value)
+    values (auth.uid(), 'UPDATE', 'settings', 'ล็อกผล', case when old.locked then 'ล็อก' else 'เปิด' end, case when new.locked then 'ล็อก' else 'เปิด' end);
+  elsif to_jsonb(old) <> to_jsonb(new) then
+    insert into audit_log (actor_id, action, entity, label) values (auth.uid(), 'UPDATE', 'settings', 'แก้ไขการตั้งค่า');
+  end if;
+  return new;
+end $$;
+drop trigger if exists settings_audit on settings;
+create trigger settings_audit after update on settings
+  for each row execute function log_settings();
+-- =====================================================================
+-- Migration 3: ระบบสุ่มจับคู่ / แผนผังการแข่งขันต่อเกม (รันซ้ำได้ ไม่พัง)
+-- =====================================================================
+create table if not exists matches (
+  id uuid primary key default gen_random_uuid(),
+  game_id uuid not null references games on delete cascade,
+  round int not null,                 -- 1 = รอบแรก ... รอบสุดท้าย = ชิงชนะเลิศ
+  slot int not null,
+  team_a uuid references teams on delete set null,
+  team_b uuid references teams on delete set null,
+  winner uuid references teams on delete set null,
+  unique (game_id, round, slot)
+);
+alter table matches enable row level security;
+
+drop policy if exists matches_read  on matches;
+drop policy if exists matches_admin on matches;
+drop policy if exists matches_write on matches;
+create policy matches_read  on matches for select using (is_judge());
+create policy matches_admin on matches for all using (is_admin()) with check (is_admin());
+create policy matches_write on matches for all
+  using (has_scope('game:' || game_id::text) and not is_locked())
+  with check (has_scope('game:' || game_id::text) and not is_locked());
+
+grant select, insert, update, delete on matches to authenticated;
+
+-- บันทึกประวัติ: การสุ่มใหม่ และการเปลี่ยนผู้ชนะ
+create or replace function log_match() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare g text; t text;
+begin
+  select name into g from games where id = new.game_id;
+  if tg_op = 'INSERT' then
+    if new.round = 1 and new.slot = 0 then
+      insert into audit_log (actor_id, action, entity, label, new_value)
+      values (auth.uid(), 'INSERT', 'game', g, 'สุ่มจับคู่ใหม่');
+    end if;
+  elsif old.winner is distinct from new.winner then
+    select name into t from teams where id = coalesce(new.winner, old.winner);
+    insert into audit_log (actor_id, action, entity, team_name, label, old_value, new_value)
+    values (auth.uid(), 'UPDATE', 'game', t, g || ' · ' || case when new.round = (select max(round) from matches where game_id = new.game_id) then 'ชิงชนะเลิศ' else 'รอบ ' || new.round end,
+            (select name from teams where id = old.winner), (select name from teams where id = new.winner));
+  end if;
+  return new;
+end $$;
+drop trigger if exists matches_audit on matches;
+create trigger matches_audit after insert or update on matches
+  for each row execute function log_match();
+-- =====================================================================
+-- Migration 4: "ส่วน" (sections) เพิ่ม/ลบ/แก้ได้เอง + จับคู่เอง + realtime
+-- รันครั้งเดียวใน Supabase > SQL Editor (รันซ้ำได้ ไม่พัง) ข้อมูลเดิมถูกย้ายให้อัตโนมัติ
+-- =====================================================================
+
+create table if not exists sections (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  kind text not null check (kind in ('rank','criteria')),   -- rank = จัดอันดับ (กีฬา) · criteria = ประเมินตามหัวข้อ (ขบวน/สแตนด์)
+  weight numeric not null default 0,                         -- สัดส่วน % ของส่วนนี้
+  rank_points jsonb not null default '{"1":15,"2":10,"3":5,"4":5}',  -- ใช้เมื่อ kind = rank
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+alter table games    add column if not exists section_id uuid references sections on delete cascade;
+alter table criteria add column if not exists section_id uuid references sections on delete cascade;
+alter table matches  add column if not exists is_bye boolean not null default false;
+alter table settings add column if not exists event_detail text not null default '';
+
+alter table criteria drop constraint if exists criteria_section_check;
+alter table criteria alter column section drop not null;
+
+-- ย้ายข้อมูลเดิม (ทำครั้งเดียวตอนยังไม่มี sections)
+do $$
+declare sp uuid; pa uuid; st uuid; s settings%rowtype;
+begin
+  if not exists (select 1 from sections) then
+    select * into s from settings where id = 1;
+    insert into sections (name, kind, weight, rank_points, sort_order) values ('กีฬา', 'rank', s.sport_weight, s.rank_points, 1) returning id into sp;
+    insert into sections (name, kind, weight, rank_points, sort_order) values ('ขบวน', 'criteria', s.parade_weight, '{}', 2) returning id into pa;
+    insert into sections (name, kind, weight, rank_points, sort_order) values ('สแตนด์', 'criteria', s.stand_weight, '{}', 3) returning id into st;
+    update games    set section_id = sp where section_id is null;
+    update criteria set section_id = case section when 'parade' then pa else st end where section_id is null;
+    update judge_access set scope = 'section:' || pa where scope = 'parade';
+    update judge_access set scope = 'section:' || st where scope = 'stand';
+  end if;
+  if not exists (select 1 from games where section_id is null) then
+    alter table games alter column section_id set not null;
+  end if;
+  if not exists (select 1 from criteria where section_id is null) then
+    alter table criteria alter column section_id set not null;
+  end if;
+end $$;
+
+update matches set is_bye = true where round = 1 and team_b is null and team_a is not null and winner = team_a and not is_bye;
+
+-- ---------- สิทธิ์ ----------
+grant select, insert, update, delete on sections to authenticated;
+alter table sections enable row level security;
+drop policy if exists sections_read  on sections;
+drop policy if exists sections_admin on sections;
+create policy sections_read  on sections for select using (is_judge());
+create policy sections_admin on sections for all using (is_admin()) with check (is_admin());
+
+-- กรรมการกรอกอันดับ/แผนผังได้ ถ้ามีสิทธิ์ทั้งส่วน หรือเฉพาะเกมนั้น
+create or replace function can_game(gid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select is_admin()
+      or has_scope('game:' || gid::text)
+      or has_scope('section:' || (select section_id::text from games where id = gid)) $$;
+grant execute on function can_game(uuid) to authenticated;
+
+drop policy if exists gr_write on game_results;
+create policy gr_write on game_results for all
+  using (can_game(game_id) and not is_locked())
+  with check (can_game(game_id) and not is_locked());
+
+drop policy if exists matches_write on matches;
+create policy matches_write on matches for all
+  using (can_game(game_id) and not is_locked())
+  with check (can_game(game_id) and not is_locked());
+
+-- คะแนนขบวน/สแตนด์/ส่วนใหม่: สิทธิ์ผูกกับ section:<id>
+drop policy if exists scores_ins on scores;
+drop policy if exists scores_upd on scores;
+create policy scores_ins on scores for insert with check (
+  judge_id = auth.uid() and not is_locked()
+  and has_scope('section:' || (select section_id::text from criteria where id = criterion_id)));
+create policy scores_upd on scores for update
+  using (judge_id = auth.uid() and not is_locked())
+  with check (judge_id = auth.uid() and not is_locked()
+  and has_scope('section:' || (select section_id::text from criteria where id = criterion_id)));
+
+-- ประวัติการแก้ไข: ใช้ชื่อส่วนแทน parade/stand
+create or replace function log_score() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r scores; t text; c text;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  if tg_op = 'UPDATE' and old.score = new.score and old.note is not distinct from new.note then return r; end if;
+  select name into t from teams where id = r.team_id;
+  select coalesce((select name from sections where id = cr.section_id), '?') || ' · ' || cr.name into c from criteria cr where cr.id = r.criterion_id;
+  insert into audit_log (actor_id, action, entity, team_name, label, old_value, new_value)
+  values (auth.uid(), tg_op, 'score', t, c,
+          case when tg_op <> 'INSERT' then old.score::text end,
+          case when tg_op <> 'DELETE' then new.score::text end);
+  return r;
+end $$;
+
+-- ---------- Realtime (Dashboard อัปเดตสด) ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['scores','game_results','matches','teams','games','criteria','sections','settings','profiles'] loop
+    begin
+      execute format('alter publication supabase_realtime add table %I', t);
+    exception when duplicate_object then null; when undefined_object then null;
+    end;
+  end loop;
+end $$;
+
+-- ===== เพิ่มส่วน + เกม =====
+insert into sections (name, kind, weight, sort_order)
+select v.name, v.kind, v.weight, v.ord
+from (values ('กีฬา','rank',60,1), ('ขบวน','criteria',20,2), ('สแตนด์','criteria',20,3)) as v(name,kind,weight,ord)
+where not exists (select 1 from sections s where s.name = v.name);
+
+update sections set weight = 60 where name = 'กีฬา';
+update sections set weight = 20 where name in ('ขบวน','สแตนด์');
+
+insert into games (name, sort_order, section_id)
+select g.name, g.ord, (select id from sections where name = 'กีฬา' limit 1)
+from (values ('Hyrox',1), ('แชร์บอล',2), ('วอลเล่ยักษ์',3), ('ชักเย่อ',4)) as g(name,ord)
+where not exists (select 1 from games x where x.name = g.name);
+
+notify pgrst, 'reload schema';

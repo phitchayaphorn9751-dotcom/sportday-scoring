@@ -328,25 +328,8 @@ export function TeamsPage() {
   const t = useRows('teams', 'sort_order')
   const s = useRows('settings', 'id')
   const mode = s.rows[0]?.bonus_mode || 'auto'
-  const setMode = async (m) => {
-    if (fail((await supabase.from('settings').update({ bonus_mode: m }).eq('id', 1)).error)) return
-    notify(m === 'auto' ? 'โบนัส: ใช้โหมดอัตโนมัติ (ตามจำนวนสมาชิก)' : 'โบนัส: ใช้โหมดติ๊กเลือกเอง'); s.reload()
-  }
-  const maxM = Math.max(0, ...t.rows.map((x) => Number(x.member_count)))
-  const winners = t.rows.filter((x) => (mode === 'manual' ? x.bonus_manual : maxM > 0 && Number(x.member_count) === maxM))
   return (
     <div className="space-y-5">
-      <div className="card p-5">
-        <div className="font-bold">โบนัสพิเศษ (+{s.rows[0]?.bonus_points ?? 3} คะแนน)</div>
-        <div className="seg mt-3 max-w-xl">
-          <button className={`seg-item ${mode === 'auto' ? 'seg-item-on' : ''}`} onClick={() => setMode('auto')}>อัตโนมัติ · ตามจำนวนสมาชิก</button>
-          <button className={`seg-item ${mode === 'manual' ? 'seg-item-on' : ''}`} onClick={() => setMode('manual')}>กำหนดเอง · ติ๊กเลือก</button>
-        </div>
-        <p className="text-sm text-slate-500 mt-3">
-          {mode === 'auto' ? 'กรอกจำนวนสมาชิกด้านล่าง สีที่มีมากสุดได้โบนัส (เสมอได้ทั้งคู่)' : 'ติ๊กช่อง "ได้โบนัส" ที่สีที่ต้องการ (ไม่สนจำนวนสมาชิก)'}
-          {' '}ตอนนี้ผู้ได้รับ: <b>{winners.length ? winners.map((x) => x.name).join(', ') : 'ยังไม่มี'}</b>
-        </p>
-      </div>
       <EditableTable table="teams" noun="สี" rows={t.rows} reload={t.reload} defaults={{ name: 'สีใหม่', color: '#64748b' }}
         columns={[
           { key: 'name', label: 'ชื่อสี' },
