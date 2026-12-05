@@ -76,6 +76,15 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     run(() => persist(applyWinner(ms, m.id, cancel ? null : teamId)), cancel ? 'ยกเลิกผลคู่นี้แล้ว' : `${teamOf(teamId)?.name} ชนะ`)
   }
 
+  // สีตัวอักษรบนพื้นสีทีม (เข้ม/ขาว ตามความสว่าง)
+  const ink = (hex) => {
+    const h = String(hex || '').replace('#', '')
+    const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
+    if (!/^[0-9a-fA-F]{6}$/.test(f)) return '#fff'
+    const n = parseInt(f, 16)
+    const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+    return lum > 0.62 ? '#0b0c15' : '#fff'
+  }
   const teamsAt = (k) => teams.filter((t) => ranks.get(t.id) === k)
   // สีโปร่งจากสีของทีม (รองรับ #rrggbb / #rgb)
   const tint = (hex, a) => {
@@ -142,13 +151,15 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                   const won = m.winner && m.winner === tid
                   const lost = m.winner && m.winner !== tid && !m.is_bye
                   const can = !disabled && !m.is_bye && m.team_a && m.team_b
+                  // สีตามทีม: ผู้ชนะ = เต็มสี · ยังไม่แข่ง = พื้นโปร่ง + ขอบสีทีม · แพ้ = จางลง
+                  const style = t ? (won
+                    ? { background: t.color, borderColor: t.color, color: ink(t.color), boxShadow: `0 6px 16px ${tint(t.color, 0.4)}` }
+                    : { background: tint(t.color, 0.14), borderColor: tint(t.color, lost ? 0.25 : 0.7), opacity: lost ? 0.5 : 1 }) : undefined
                   return (
-                    <button type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)}
+                    <button type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)} style={style}
                       className={`w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-bold transition ${
-                        won ? 'bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-500/30'
-                          : t ? `bg-white ${lost ? 'border-slate-200 text-slate-300' : 'border-slate-300 text-slate-700'} ${can ? 'hover:border-orange-400 hover:bg-orange-50' : ''}`
-                          : 'border-dashed border-slate-200 text-slate-300 bg-white'}`}>
-                      {t ? <><TeamDot team={t} /><span className="truncate">{t.name}</span></> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
+                        t ? `${won ? '' : 'text-slate-700'} ${can && !won ? 'hover:brightness-125' : ''}` : 'border-dashed border-slate-200 text-slate-300 bg-white'}`}>
+                      {t ? <>{!won && <TeamDot team={t} />}<span className="truncate">{t.name}</span>{won && <span>✓</span>}</> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
                     </button>
                   )
                 }
