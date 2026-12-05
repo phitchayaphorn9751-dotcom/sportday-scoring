@@ -4,7 +4,7 @@ import { TeamDot } from '../Team.jsx'
 import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
 
 /* ---------- แผนผังแข่ง: สุ่มจับคู่ / จับคู่เอง / กดเลือกผู้ชนะ ---------- */
-export function Bracket({ game, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
+export function Bracket({ game, index = 0, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const ms = useMemo(() => matches.filter((m) => m.game_id === game.id).sort((a, b) => a.round - b.round || a.slot - b.slot), [matches, game.id])
@@ -80,10 +80,15 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
   const emptySlots = ms.filter((m) => m.round === 1).reduce((n, m) => n + (m.team_a ? 0 : 1) + (!m.is_bye && !m.team_b ? 1 : 0), 0)
   const stale = ms.length > 0 && slotCount !== teams.length
 
+  const done = ms.length > 0 && Boolean(ms.find((m) => m.round === R && m.slot === 0)?.winner)
+  const status = done ? ['pill-green', '✓ จบแล้ว'] : ms.length ? ['pill-orange', 'กำลังแข่ง'] : ['pill-slate', 'ยังไม่จับคู่']
+
   return (
-    <div>
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="font-bold text-lg">{game.name}</div>
+    <div id={`game-${game.id}`} className="rounded-3xl border-2 border-slate-200 bg-white overflow-hidden shadow-sm scroll-mt-4">
+      <div className="flex items-center gap-3 flex-wrap bg-orange-50 border-b-2 border-orange-100 px-5 py-4">
+        <span className="w-9 h-9 shrink-0 rounded-full bg-orange-500 text-white font-extrabold grid place-items-center shadow-md shadow-orange-500/30">{index + 1}</span>
+        <div className="font-extrabold text-xl">{game.name}</div>
+        <span className={`pill ${status[0]}`}>{status[1]}</span>
         {ms.length > 0 && <span className="pill pill-slate">{teams.length} สี · {R} รอบ</span>}
         {canDraw && (
           <div className="ml-auto flex gap-2 flex-wrap">
@@ -96,6 +101,7 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
         )}
       </div>
 
+      <div className="p-5">
       {stale && <div className="mt-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-sm font-semibold text-amber-700">จำนวนสีเปลี่ยนไปจากตอนสร้างแผนผัง ควรสุ่มหรือสร้างแผนผังใหม่</div>}
 
       {!ms.length ? (
@@ -208,6 +214,7 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
           </aside>
         </div>
       )}
+      </div>
     </div>
   )
 }
@@ -217,13 +224,26 @@ export function GameRanks({ games, teams, results, reload, userId, disabled, can
   const matches = useRows('matches', 'round')
   if (!games.length) return <p className="text-sm text-slate-500">ยังไม่มีเกมในส่วนนี้ (เพิ่มได้ที่เมนู เกณฑ์การให้คะแนน)</p>
   return (
-    <div className="space-y-4">
-      {games.map((g) => (
-        <div key={g.id} className="card p-5">
-          <Bracket game={g} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
+    <div>
+      {/* ทางลัดไปยังแต่ละเกม */}
+      <div className="flex gap-2 overflow-x-auto pb-3 mb-3">
+        {games.map((g, i) => {
+          const final = matches.rows.find((m) => m.game_id === g.id && m.slot === 0 && m.round === Math.max(0, ...matches.rows.filter((x) => x.game_id === g.id).map((x) => x.round)))
+          return (
+            <button key={g.id} type="button" onClick={() => document.getElementById(`game-${g.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="shrink-0 inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:border-orange-300 hover:bg-orange-50 transition">
+              <span className="w-6 h-6 rounded-full bg-orange-500 text-white text-xs grid place-items-center">{i + 1}</span>
+              {g.name}{final?.winner && <span className="text-emerald-600">✓</span>}
+            </button>
+          )
+        })}
+      </div>
+      <div className="space-y-8">
+        {games.map((g, i) => (
+          <Bracket key={g.id} game={g} index={i} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
             userId={userId} canDraw={canDraw} disabled={disabled} />
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }
