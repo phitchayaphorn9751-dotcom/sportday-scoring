@@ -85,6 +85,17 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
     return lum > 0.62 ? '#0b0c15' : '#fff'
   }
+  // เลขอันดับของทีม (1 ชนะเลิศ · 2 รองชนะเลิศ · 3/4 แพ้รอบรอง) ใช้ติดมุมกรอบสี
+  const rankNo = (tid) => {
+    const r = ranks.get(tid)
+    if (r === 1 || r === 2) return r
+    if (r === 3) return 3 + Math.max(0, teams.filter((t) => ranks.get(t.id) === 3).findIndex((t) => t.id === tid))
+    return null
+  }
+  const Badge = ({ n }) => n ? (
+    <span className="absolute -top-2.5 -left-2.5 z-10 w-6 h-6 rounded-full grid place-items-center text-xs font-black shadow-md border-2 border-[#0b0c15]"
+      style={{ background: ['#fbbf24', '#cbd5e1', '#f59e0b', '#d97706'][n - 1], color: '#0b0c15' }}>{n}</span>
+  ) : null
   const teamsAt = (k) => teams.filter((t) => ranks.get(t.id) === k)
   // สีโปร่งจากสีของทีม (รองรับ #rrggbb / #rgb)
   const tint = (hex, a) => {
@@ -157,14 +168,15 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                   const can = !disabled && !m.is_bye && m.team_a && m.team_b
                   // สีเข้มเต็มช่องเฉพาะจุดไกลที่สุดของทีม · จุดอื่นเป็นพื้นโปร่ง + ขอบสีทีม
                   const solid = t && far.get(tid) === m.round
-                  const style = t ? (solid
+                  const style = t && solid
                     ? { background: t.color, borderColor: t.color, color: ink(t.color), boxShadow: `0 6px 16px ${tint(t.color, 0.4)}` }
-                    : { background: tint(t.color, 0.12), borderColor: tint(t.color, won ? 0.8 : 0.4), opacity: lost ? 0.6 : 1 }) : undefined
+                    : undefined
                   return (
                     <button type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)} style={style}
-                      className={`w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-bold transition ${
-                        t ? `${solid ? '' : 'text-slate-700'} ${can && !solid ? 'hover:brightness-125' : ''}` : 'border-dashed border-slate-200 text-slate-300 bg-white'}`}>
-                      {t ? <>{!solid && <TeamDot team={t} />}<span className="truncate">{t.name}</span>{won && <span>✓</span>}</> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
+                      className={`relative w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-bold transition ${
+                        t ? (solid ? '' : `bg-[#0b0c15] border-slate-200 ${lost ? 'text-slate-400 opacity-70' : 'text-slate-600'} ${can ? 'hover:border-slate-300' : ''}`) : 'border-dashed border-slate-200 text-slate-300 bg-white'}`}>
+                      {solid && <Badge n={rankNo(tid)} />}
+                      {t ? <>{!solid && <TeamDot team={t} size={8} />}<span className="truncate">{t.name}</span>{won && <span>✓</span>}</> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
                     </button>
                   )
                 }
@@ -186,9 +198,9 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                     <div className="label mb-1.5 text-center">ผู้ชนะเลิศ</div>
                     <div className="grid" style={grid}>
                       <Cell span={N}>
-                        <div className={`w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2.5 text-sm font-extrabold ${champ ? '' : 'border-dashed border-slate-200 text-slate-300'}`}
+                        <div className={`relative w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2.5 text-sm font-extrabold ${champ ? '' : 'border-dashed border-slate-200 text-slate-300'}`}
                           style={champ ? { background: champ.color, borderColor: champ.color, color: ink(champ.color), boxShadow: `0 8px 22px ${tint(champ.color, 0.45)}` } : undefined}>
-                          {champ ? <>🏆<span className="truncate">{champ.name}</span></> : <span className="text-xs font-semibold">รอผลชิงชนะเลิศ</span>}
+                          {champ ? <><Badge n={1} />🏆<span className="truncate">{champ.name}</span></> : <span className="text-xs font-semibold">รอผลชิงชนะเลิศ</span>}
                         </div>
                       </Cell>
                     </div>
