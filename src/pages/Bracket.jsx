@@ -125,7 +125,21 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
                             </select>
                           )
                         }
-                        const won = m.winner && m.winner === tid
+                        // รอบถัดไปที่ยังว่าง: เลือกผู้ชนะของคู่ก่อนหน้าได้จากช่องนี้เลย (ตัวเลือก = สองสีที่แข่งกัน)
+        if (r > 1 && !tid && !disabled) {
+          const feed = ms.find((x) => x.round === r - 1 && x.slot === 2 * m.slot + (key === 'team_b' ? 1 : 0))
+          if (feed && !feed.is_bye && feed.team_a && feed.team_b) {
+            return (
+              <select key={key} disabled={busy} className="w-full px-3 py-2.5 text-sm font-bold bg-orange-50 text-orange-700 outline-none cursor-pointer" value=""
+                onChange={(e) => e.target.value && pick(feed, e.target.value)}>
+                <option value="">เลือกผู้ชนะ…</option>
+                <option value={feed.team_a}>{teamOf(feed.team_a)?.name}</option>
+                <option value={feed.team_b}>{teamOf(feed.team_b)?.name}</option>
+              </select>
+            )
+          }
+        }
+        const won = m.winner && m.winner === tid
                         const lost = m.winner && m.winner !== tid && !m.is_bye
                         const can = !disabled && !m.is_bye && m.team_a && m.team_b
                         return (
