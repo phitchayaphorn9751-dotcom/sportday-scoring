@@ -172,7 +172,14 @@ export default function Judge({ profile }) {
   const active = mySections.find((s) => s.id === tab) || mySections[0]
 
   if (!mySections.length) {
-    return <div className="card p-8 text-center text-slate-600">{sections.loading ? 'กำลังโหลด…' : 'ยังไม่ได้รับสิทธิ์ให้คะแนนส่วนใด กรุณาแจ้งแอดมินให้กำหนดสิทธิ์'}</div>
+    return (
+      <div className="card p-8 text-center text-slate-600">
+        {sections.loading ? 'กำลังโหลด…'
+          : isAdmin && sections.rows.length === 0 ? <>ยังไม่มี "ส่วน" การให้คะแนนในระบบ ไปสร้างที่เมนู <a className="font-bold text-orange-600" href="#/criteria">เกณฑ์การให้คะแนน</a> (ถ้าเพิ่งอัปเกรด ให้รัน migration-4.sql ใน Supabase ก่อน)</>
+          : isAdmin ? 'ส่วนที่มีอยู่ยังไม่มีเกมหรือหัวข้อให้กรอก เพิ่มได้ที่เมนู เกณฑ์การให้คะแนน'
+          : 'ยังไม่ได้รับสิทธิ์ให้คะแนนส่วนใด กรุณาแจ้งแอดมินให้กำหนดสิทธิ์'}
+      </div>
+    )
   }
 
   return (
