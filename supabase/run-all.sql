@@ -152,9 +152,9 @@ declare sp uuid; pa uuid; st uuid; s settings%rowtype;
 begin
   if not exists (select 1 from sections) then
     select * into s from settings where id = 1;
-    insert into sections (name, kind, weight, rank_points, sort_order) values ('กีฬา', 'rank', s.sport_weight, s.rank_points, 1) returning id into sp;
-    insert into sections (name, kind, weight, rank_points, sort_order) values ('ขบวน', 'criteria', s.parade_weight, '{}', 2) returning id into pa;
-    insert into sections (name, kind, weight, rank_points, sort_order) values ('สแตนด์', 'criteria', s.stand_weight, '{}', 3) returning id into st;
+    insert into sections (name, kind, weight, rank_points, sort_order) values ('กีฬา', 'rank', s.sport_weight, s.rank_points, 3) returning id into sp;
+    insert into sections (name, kind, weight, rank_points, sort_order) values ('ขบวน', 'criteria', s.parade_weight, '{}', 1) returning id into pa;
+    insert into sections (name, kind, weight, rank_points, sort_order) values ('สแตนด์', 'criteria', s.stand_weight, '{}', 2) returning id into st;
     update games    set section_id = sp where section_id is null;
     update criteria set section_id = case section when 'parade' then pa else st end where section_id is null;
     update judge_access set scope = 'section:' || pa where scope = 'parade';
@@ -238,7 +238,7 @@ end $$;
 -- ===== เพิ่มส่วน + เกม =====
 insert into sections (name, kind, weight, sort_order)
 select v.name, v.kind, v.weight, v.ord
-from (values ('กีฬา','rank',60,1), ('ขบวน','criteria',20,2), ('สแตนด์','criteria',20,3)) as v(name,kind,weight,ord)
+from (values ('ขบวน','criteria',20,1), ('สแตนด์','criteria',20,2), ('กีฬา','rank',60,3)) as v(name,kind,weight,ord)
 where not exists (select 1 from sections s where s.name = v.name);
 
 update sections set weight = 60 where name = 'กีฬา';
