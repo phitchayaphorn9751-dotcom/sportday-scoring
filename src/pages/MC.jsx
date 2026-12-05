@@ -1,4 +1,4 @@
-import { fmt } from '../lib/scoring'
+import { fmt, bonusWinners } from '../lib/scoring'
 import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { notify } from '../lib/supabase'
 
@@ -17,7 +17,7 @@ function placed(items, key) {
 const names = (list) => list.map((t) => t.name).join(' และ ')
 
 /** สรุปหน้าเดียวสำหรับพิธีกร: ใครชนะ ชนะอะไร ได้คะแนนเท่าไหร่ + สคริปต์พร้อมอ่าน */
-export default function McSummary({ standings, teams, sections, games, results, settings, progressOf, show, onReveal }) {
+export default function McSummary({ standings, teams, sections, games, results, settings, bonusValues = [], progressOf, show, onReveal }) {
   if (!show) {
     return (
       <div className="card p-10 text-center">
@@ -42,6 +42,7 @@ export default function McSummary({ standings, teams, sections, games, results, 
 
   // สรุปรายส่วน
   const perSection = sections.map((sec) => {
+    if (sec.kind === 'bonus') return { sec, kind: 'bonus', winners: bonusWinners(sec, teams, bonusValues) }
     if (sec.kind === 'rank') {
       const gs = games.filter((g) => g.section_id === sec.id).map((g) => {
         const at = (k) => teams.filter((t) => results.some((r) => r.game_id === g.id && r.team_id === t.id && r.rank === k))
@@ -59,7 +60,9 @@ export default function McSummary({ standings, teams, sections, games, results, 
   const lines = []
   lines.push(`สรุปผลการแข่งขัน ${settings?.event_name || ''}`.trim())
   perSection.forEach((p) => {
-    if (p.kind === 'rank') {
+    if (p.kind === 'bonus') {
+      lines.push(`\n${p.sec.name} (+${fmt(p.sec.points)} คะแนน): ${p.winners.length ? `ทีม ${names(p.winners)}` : 'ยังไม่มีทีมที่ได้รับ'}`)
+    } else if (p.kind === 'rank') {
       lines.push(`\nส่วน${p.sec.name} (${fmt(p.sec.weight)}%)`)
       p.games.forEach((x) => {
         lines.push(x.done
@@ -118,7 +121,7 @@ export default function McSummary({ standings, teams, sections, games, results, 
                 <div className="flex items-center gap-2 font-extrabold text-lg"><TeamDot team={r.team} size={12} />{r.team.name}</div>
                 <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
                   {r.parts.map((p) => <span key={p.section.id}>{p.section.name} {fmt(p.pct)}</span>)}
-                  {r.bonus > 0 && <span>โบนัส +{fmt(r.bonus)}</span>}
+                  {r.bonuses.filter((b) => b.got).map((b) => <span key={b.section.id}>{b.section.name} +{fmt(b.pct)}</span>)}
                   {gameWins(r.team) > 0 && <span>ชนะเลิศ {gameWins(r.team)} เกม</span>}
                 </div>
               </div>
@@ -139,9 +142,13 @@ export default function McSummary({ standings, teams, sections, games, results, 
             <div key={p.sec.id} className="card p-5">
               <div className="flex items-center justify-between">
                 <div className="font-extrabold text-lg">{p.sec.name}</div>
-                <span className="pill pill-slate">{fmt(p.sec.weight)}%</span>
+                <span className="pill pill-slate">{p.kind === 'bonus' ? `+${fmt(p.sec.points)}` : `${fmt(p.sec.weight)}%`}</span>
               </div>
-              {p.kind === 'rank' ? (
+              {p.kind === 'bonus' ? (
+                <div className="mt-3 text-sm">
+                  {p.winners.length ? <>⭐ <b>{names(p.winners)}</b> ได้รับโบนัส +{fmt(p.sec.points)} คะแนน</> : <span className="text-slate-400">ยังไม่มีทีมที่ได้รับ</span>}
+                </div>
+              ) : p.kind === 'rank' ? (
                 <div className="mt-3 space-y-3">
                   {p.games.length === 0 && <div className="text-sm text-slate-400">ยังไม่มีเกม</div>}
                   {p.games.map((x) => (

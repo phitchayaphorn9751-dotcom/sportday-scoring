@@ -32,21 +32,34 @@ function criteriaPart(team, sec, criteria, scores, trim) {
   return { raw, max, pct: max ? (raw / max) * Number(sec.weight) : 0 }
 }
 
-export function computeStandings({ teams, sections, games, results, criteria, scores, settings }) {
+/** สีที่ได้รับโบนัสของส่วนชนิดโบนัส: โหมด tick = ที่ติ๊ก · โหมด count = สีที่มีจำนวนมากสุด (>0, เสมอได้ทั้งคู่) */
+export function bonusWinners(sec, teams, bonusValues) {
+  const mine = (bonusValues || []).filter((r) => r.section_id === sec.id)
+  const val = (t) => mine.find((r) => r.team_id === t.id)
+  if (sec.bonus_mode === 'tick') return teams.filter((t) => Boolean(val(t)?.ticked))
+  const amount = (t) => Number(val(t)?.amount || 0)
+  const max = Math.max(0, ...teams.map(amount))
+  return max > 0 ? teams.filter((t) => amount(t) === max) : []
+}
+
+export function computeStandings({ teams, sections, games, results, criteria, scores, settings, bonusValues = [] }) {
   if (!settings) return []
-  const maxMembers = Math.max(0, ...teams.map((t) => Number(t.member_count)))
+  const scored = sections.filter((x) => x.kind !== 'bonus')
+  const bonusSecs = sections.filter((x) => x.kind === 'bonus')
+  const winnersOf = new Map(bonusSecs.map((sec) => [sec.id, new Set(bonusWinners(sec, teams, bonusValues).map((t) => t.id))]))
 
   const rows = teams.map((t) => {
-    const parts = sections.map((sec) => ({
+    const parts = scored.map((sec) => ({
       section: sec,
       ...(sec.kind === 'rank' ? rankPart(t, sec, games, results) : criteriaPart(t, sec, criteria, scores, settings.trim_extremes)),
     }))
-    const gets = settings.bonus_mode === 'manual'
-      ? Boolean(t.bonus_manual)
-      : maxMembers > 0 && Number(t.member_count) === maxMembers
-    const bonus = gets ? Number(settings.bonus_points) : 0
+    const bonuses = bonusSecs.map((sec) => {
+      const got = winnersOf.get(sec.id).has(t.id)
+      return { section: sec, got, pct: got ? Number(sec.points) : 0 }
+    })
+    const bonus = sum(bonuses.map((x) => x.pct))
     const total = sum(parts.map((p) => p.pct)) + bonus
-    return { team: t, parts, bonus, total }
+    return { team: t, parts, bonuses, bonus, total }
   })
 
   const sorted = [...rows].sort((a, b) => b.total - a.total)

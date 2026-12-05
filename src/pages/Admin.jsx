@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, useRows, useRealtime, fail, notify, confirmBox } from '../lib/supabase'
-import { computeStandings, fmt } from '../lib/scoring'
+import { computeStandings, bonusWinners, fmt } from '../lib/scoring'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
 import McSummary from './MC.jsx'
@@ -90,24 +90,29 @@ export function Dashboard() {
   const judges = useRows('profiles', 'created_at')
   const access = useRows('judge_access', 'judge_id')
   const matches = useRows('matches', 'round')
+  const bonusVals = useRows('bonus_values', 'section_id')
   const [show, setShow] = useState(false) // ซ่อนผู้ชนะ/แท่งอันดับไว้ก่อน กดปุ่มเพื่อดู
   const [live, setLive] = useState(false)
   const [view, setView] = useState('overview') // overview | mc
-  const all = [teams, sections, games, results, criteria, scores, settings, judges, access, matches]
+  const all = [teams, sections, games, results, criteria, scores, settings, judges, access, matches, bonusVals]
   const refresh = () => all.forEach((x) => x.reload())
-  useRealtime(['scores', 'game_results', 'matches', 'teams', 'games', 'criteria', 'sections', 'settings', 'profiles'], () => { refresh(); setLive(true) })
+  useRealtime(['scores', 'game_results', 'matches', 'bonus_values', 'teams', 'games', 'criteria', 'sections', 'settings', 'profiles'], () => { refresh(); setLive(true) })
   useEffect(() => { const t = setTimeout(() => setLive(true), 1200); return () => clearTimeout(t) }, [])
 
   const s = settings.rows[0]
   const standings = useMemo(
-    () => computeStandings({ teams: teams.rows, sections: sections.rows, games: games.rows, results: results.rows, criteria: criteria.rows, scores: scores.rows, settings: s }),
-    [teams.rows, sections.rows, games.rows, results.rows, criteria.rows, scores.rows, s],
+    () => computeStandings({ teams: teams.rows, sections: sections.rows, games: games.rows, results: results.rows, criteria: criteria.rows, scores: scores.rows, settings: s, bonusValues: bonusVals.rows }),
+    [teams.rows, sections.rows, games.rows, results.rows, criteria.rows, scores.rows, s, bonusVals.rows],
   )
   const top = Math.max(1, ...standings.map((r) => r.total))
   const judgeRows = judges.rows.filter((j) => j.role !== 'pending')
   const critSections = sections.rows.filter((x) => x.kind === 'criteria')
   // ความคืบหน้าของแต่ละส่วน: [หัวข้อสถานะ, โทนสี, รายละเอียด, รายการย่อย]
   const progressOf = (x) => {
+    if (x.kind === 'bonus') {
+      const w = bonusWinners(x, teams.rows, bonusVals.rows)
+      return [w.length ? 'กำหนดแล้ว' : 'ยังไม่กำหนด', w.length ? 'green' : 'slate', w.length ? `ได้ +${fmt(x.points)}: ${w.map((t) => t.name).join(', ')}` : 'ยังไม่มีสีที่ได้โบนัส', null]
+    }
     if (x.kind === 'criteria') {
       const cs = criteria.rows.filter((c) => c.section_id === x.id)
       const J = new Set(access.rows.filter((a) => a.scope === `section:${x.id}`).map((a) => a.judge_id))
@@ -127,7 +132,9 @@ export function Dashboard() {
       gs.length ? (full ? `ครบ ${gs.length} เกม` : `${gs[curIdx]?.name || ''} · จบแล้ว ${doneIds.length}/${gs.length} เกม`) : 'ยังไม่มีเกม',
       gs.map((g, i) => ({ id: g.id, name: g.name, done: doneIds.includes(g.id), cur: i === curIdx && started }))]
   }
-  const weightSum = sections.rows.reduce((a, x) => a + Number(x.weight), 0)
+  const weightSum = sections.rows.filter((x) => x.kind !== 'bonus').reduce((a, x) => a + Number(x.weight), 0)
+  const scoredSections = sections.rows.filter((x) => x.kind !== 'bonus')
+  const bonusSections = sections.rows.filter((x) => x.kind === 'bonus')
 
   return (
     <div className="space-y-6">
@@ -148,7 +155,7 @@ export function Dashboard() {
 
       {view === 'mc' ? (
         <McSummary standings={standings} teams={teams.rows} sections={sections.rows} games={games.rows} results={results.rows}
-          settings={s} progressOf={progressOf} show={show} onReveal={() => setShow(true)} />
+          settings={s} bonusValues={bonusVals.rows} progressOf={progressOf} show={show} onReveal={() => setShow(true)} />
       ) : (
       <>
       {/* แท่งอันดับ — ซ่อนไว้จนกว่าจะกดปุ่ม */}
@@ -184,8 +191,8 @@ export function Dashboard() {
           <thead>
             <tr className="text-left border-b border-slate-200">
               <th className="label p-4">สี</th>
-              {sections.rows.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} ({fmt(x.weight)}%)</th>)}
-              <th className="label p-4 text-right">โบนัส</th>
+              {scoredSections.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} ({fmt(x.weight)}%)</th>)}
+              {bonusSections.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} (+{fmt(x.points)})</th>)}
               {show && <th className="label p-4 text-right">รวม</th>}
               {show && <th className="label p-4 text-right">อันดับ</th>}
             </tr>
@@ -197,12 +204,14 @@ export function Dashboard() {
                 {r.parts.map((p) => (
                   <td key={p.section.id} className="p-4 text-right font-semibold">{fmt(p.pct)}</td>
                 ))}
-                <td className="p-4 text-right">{r.bonus ? <span className="pill pill-green">+{fmt(r.bonus)}</span> : '–'} <span className="text-xs text-slate-400">({r.team.member_count} คน)</span></td>
+                {r.bonuses.map((b) => (
+                  <td key={b.section.id} className="p-4 text-right">{b.got ? <span className="pill pill-green">+{fmt(b.pct)}</span> : <span className="text-slate-300">–</span>}</td>
+                ))}
                 {show && <td className="p-4 text-right font-black text-xl text-orange-600">{fmt(r.total)}</td>}
                 {show && <td className="p-4 text-right"><span className={`inline-grid place-items-center w-9 h-9 rounded-full font-extrabold ${r.rank === 1 ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'}`}>{r.rank}</span></td>}
               </tr>
             ))}
-            {!standings.length && <tr><td colSpan={sections.rows.length + 4} className="p-8 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>}
+            {!standings.length && <tr><td colSpan={sections.rows.length + 3} className="p-8 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>}
           </tbody>
         </table>
       </div>
@@ -218,7 +227,7 @@ export function Dashboard() {
                 <div key={x.id} className={`card p-5 border-2 ${ring}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-extrabold text-lg">{x.name}</div>
-                    <span className="text-xs font-bold text-slate-400">{fmt(x.weight)}%</span>
+                    <span className="text-xs font-bold text-slate-400">{x.kind === 'bonus' ? `+${fmt(x.points)}` : `${fmt(x.weight)}%`}</span>
                   </div>
                   <div className="mt-3"><span className={`pill ${tone === 'green' ? 'pill-green' : tone === 'orange' ? 'pill-orange' : 'pill-slate'}`}>{tone === 'green' ? '✓ ' : ''}{label}</span></div>
                   <div className="mt-2 text-sm text-slate-500">{detail}</div>
@@ -287,27 +296,30 @@ export function Dashboard() {
 /* ====================================================================
    3) เกณฑ์การให้คะแนน — แบ่งตามส่วน (เพิ่ม/ลบ/แก้ได้ทุกอย่าง)
    ==================================================================== */
-const KIND = { rank: 'จัดอันดับ (เช่น กีฬา)', criteria: 'ประเมินตามหัวข้อ (เช่น ขบวน/สแตนด์)' }
+const KIND = { rank: 'จัดอันดับ (เช่น กีฬา)', criteria: 'ประเมินตามหัวข้อ (เช่น ขบวน/สแตนด์)', bonus: 'โบนัส (ได้คะแนนเพิ่มตามเงื่อนไข)' }
+const MODE = { count: 'ใส่จำนวน · สีที่มีมากสุดได้', tick: 'ติ๊กเลือกเอง' }
 
 export function CriteriaPage() {
   const sec = useRows('sections', 'sort_order')
   const games = useRows('games', 'sort_order')
   const crit = useRows('criteria', 'sort_order')
-  const settings = useRows('settings', 'id')
   const [sel, setSel] = useState(null)
   const [adding, setAdding] = useState(false)
-  const [nf, setNf] = useState({ name: '', kind: 'criteria', weight: 10 })
+  const blank = { name: '', kind: 'criteria', weight: 10, points: 3, bonus_mode: 'count' }
+  const [nf, setNf] = useState(blank)
 
   const current = sec.rows.find((x) => x.id === sel) || sec.rows[0]
-  const weightSum = sec.rows.reduce((a, x) => a + Number(x.weight), 0)
-  const s = settings.rows[0]
+  const weightSum = sec.rows.filter((x) => x.kind !== 'bonus').reduce((a, x) => a + Number(x.weight), 0)
 
   const addSection = async () => {
     if (!nf.name.trim()) return notify('กรุณาใส่ชื่อส่วน', 'err')
-    const { data, error } = await supabase.from('sections').insert({ name: nf.name.trim(), kind: nf.kind, weight: Number(nf.weight) || 0, sort_order: sec.rows.length + 1 }).select().single()
+    const isBonus = nf.kind === 'bonus'
+    const row = { name: nf.name.trim(), kind: nf.kind, weight: isBonus ? 0 : Number(nf.weight) || 0, sort_order: sec.rows.length + 1,
+      ...(isBonus ? { points: Number(nf.points) || 0, bonus_mode: nf.bonus_mode } : {}) }
+    const { data, error } = await supabase.from('sections').insert(row).select().single()
     if (fail(error)) return
-    notify(`เพิ่มส่วน "${data.name}" แล้ว (${KIND[data.kind]} · ${fmt(data.weight)}%)`)
-    setAdding(false); setNf({ name: '', kind: 'criteria', weight: 10 }); setSel(data.id); sec.reload()
+    notify(`เพิ่มส่วน "${data.name}" แล้ว (${isBonus ? `โบนัส +${fmt(data.points)}` : `${KIND[data.kind]} · ${fmt(data.weight)}%`})`)
+    setAdding(false); setNf(blank); setSel(data.id); sec.reload()
   }
   const patchSection = async (p, what) => {
     if (fail((await supabase.from('sections').update(p).eq('id', current.id)).error)) return sec.reload()
@@ -331,20 +343,30 @@ export function CriteriaPage() {
       <div className="seg overflow-x-auto">
         {sec.rows.map((x) => (
           <button key={x.id} onClick={() => setSel(x.id)} className={`seg-item shrink-0 ${current?.id === x.id ? 'seg-item-on' : ''}`}>
-            {x.name}<span className="count">{fmt(x.weight)}%</span>
+            {x.name}<span className="count">{x.kind === 'bonus' ? `+${fmt(x.points)}` : `${fmt(x.weight)}%`}</span>
           </button>
         ))}
         <button onClick={() => setAdding(!adding)} className="seg-item shrink-0 !flex-none !text-orange-600">＋ เพิ่มส่วน</button>
       </div>
 
       {adding && (
-        <div className="card p-5 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] items-end">
+        <div className="card p-5 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto_auto] items-end">
           <label className="block"><span className="label">ชื่อส่วน</span><input className="input w-full mt-1" placeholder="เช่น การแสดง, เชียร์ลีดเดอร์" value={nf.name} onChange={(e) => setNf({ ...nf, name: e.target.value })} /></label>
           <label className="block"><span className="label">รูปแบบ</span>
             <select className="input w-full mt-1" value={nf.kind} onChange={(e) => setNf({ ...nf, kind: e.target.value })}>
-              <option value="criteria">{KIND.criteria}</option><option value="rank">{KIND.rank}</option>
+              <option value="criteria">{KIND.criteria}</option><option value="rank">{KIND.rank}</option><option value="bonus">{KIND.bonus}</option>
             </select></label>
-          <label className="block"><span className="label">สัดส่วน (%)</span><input type="number" className="input w-28 mt-1" value={nf.weight} onChange={(e) => setNf({ ...nf, weight: e.target.value })} /></label>
+          {nf.kind === 'bonus' ? (
+            <>
+              <label className="block"><span className="label">คะแนนที่ได้</span><input type="number" step="any" className="input w-28 mt-1" value={nf.points} onChange={(e) => setNf({ ...nf, points: e.target.value })} /></label>
+              <label className="block"><span className="label">วิธีให้โบนัส</span>
+                <select className="input w-full mt-1" value={nf.bonus_mode} onChange={(e) => setNf({ ...nf, bonus_mode: e.target.value })}>
+                  <option value="count">{MODE.count}</option><option value="tick">{MODE.tick}</option>
+                </select></label>
+            </>
+          ) : (
+            <label className="block"><span className="label">สัดส่วน (%)</span><input type="number" className="input w-28 mt-1" value={nf.weight} onChange={(e) => setNf({ ...nf, weight: e.target.value })} /></label>
+          )}
           <button className="btn-dark" onClick={addSection}>เพิ่มส่วน</button>
         </div>
       )}
@@ -356,16 +378,40 @@ export function CriteriaPage() {
           <div className="card p-5 grid gap-4 sm:grid-cols-[1fr_auto_auto] items-end">
             <label className="block"><span className="label">ชื่อส่วน</span>
               <input className="input w-full mt-1 font-bold" defaultValue={current.name} onBlur={(e) => e.target.value.trim() && e.target.value !== current.name && patchSection({ name: e.target.value.trim() }, 'ชื่อ')} /></label>
-            <label className="block"><span className="label">สัดส่วน (% ของคะแนนรวม)</span>
-              <input type="number" step="any" className="input w-40 mt-1" defaultValue={current.weight} onBlur={(e) => Number(e.target.value) !== Number(current.weight) && patchSection({ weight: Number(e.target.value) || 0 }, 'สัดส่วน')} /></label>
+            {current.kind === 'bonus' ? (
+              <label className="block"><span className="label">คะแนนโบนัสที่ได้</span>
+                <input type="number" step="any" className="input w-40 mt-1" defaultValue={current.points} onBlur={(e) => Number(e.target.value) !== Number(current.points) && patchSection({ points: Number(e.target.value) || 0 }, 'คะแนนโบนัส')} /></label>
+            ) : (
+              <label className="block"><span className="label">สัดส่วน (% ของคะแนนรวม)</span>
+                <input type="number" step="any" className="input w-40 mt-1" defaultValue={current.weight} onBlur={(e) => Number(e.target.value) !== Number(current.weight) && patchSection({ weight: Number(e.target.value) || 0 }, 'สัดส่วน')} /></label>
+            )}
             <button className="btn-danger" onClick={delSection}>ลบส่วนนี้</button>
             <div className="sm:col-span-3 flex items-center gap-2 text-sm text-slate-500">
               <span className="pill pill-blue">{KIND[current.kind]}</span>
-              {current.kind === 'rank' ? 'ผู้ชนะได้คะแนนตามอันดับ รวมทุกเกมแล้วปรับเป็นสัดส่วน' : 'กรรมการให้คะแนนตามหัวข้อ เฉลี่ยหลายคนแล้วปรับเป็นสัดส่วน'}
+              {current.kind === 'rank' ? 'ผู้ชนะได้คะแนนตามอันดับ รวมทุกเกมแล้วปรับเป็นสัดส่วน'
+                : current.kind === 'bonus' ? 'สีที่ได้รับโบนัสจะได้คะแนนบวกเข้าคะแนนรวมโดยตรง (ไม่นับเป็น % ของส่วนอื่น)'
+                : 'กรรมการให้คะแนนตามหัวข้อ เฉลี่ยหลายคนแล้วปรับเป็นสัดส่วน'}
             </div>
           </div>
 
-          {current.kind === 'rank' ? (
+          {current.kind === 'bonus' ? (
+            <div>
+              <H sub="เลือกว่าจะตัดสินโบนัสอย่างไร แล้วกรอกค่าของแต่ละสีที่เมนู กรอกคะแนน → แท็บของโบนัสนี้ (แอดมินเท่านั้น)">วิธีให้โบนัส</H>
+              <div className="card p-5">
+                <div className="seg max-w-xl">
+                  {['count', 'tick'].map((m) => (
+                    <button key={m} className={`seg-item ${(current.bonus_mode || 'count') === m ? 'seg-item-on' : ''}`}
+                      onClick={() => m !== current.bonus_mode && patchSection({ bonus_mode: m }, 'วิธีให้โบนัส')}>{MODE[m]}</button>
+                  ))}
+                </div>
+                <p className="text-sm text-slate-500 mt-3">
+                  {(current.bonus_mode || 'count') === 'count'
+                    ? 'ใส่ตัวเลขของแต่ละสี (เช่น จำนวนสมาชิก) สีที่ได้ค่ามากที่สุดจะได้โบนัส ถ้าเท่ากันได้ทั้งคู่'
+                    : 'ติ๊กเลือกสีที่ได้โบนัสเอง จะติ๊กกี่สีก็ได้'}
+                </p>
+              </div>
+            </div>
+          ) : current.kind === 'rank' ? (
             <>
               <div>
                 <H sub="คะแนนที่ได้ตามอันดับในแต่ละเกมของส่วนนี้ (ที่ 3 และ 4 ตั้งแต้มเท่ากันได้ ถ้าแพ้รอบรองจะได้ที่ 3 ทั้งคู่)">คะแนนต่ออันดับ</H>
@@ -481,7 +527,7 @@ function Users({ me }) {
     if (!fail((await supabase.from('profiles').delete().eq('id', j.id)).error)) { notify(msg); p.reload() }
   }
   const scopes = [
-    ...sec.rows.map((x) => [`section:${x.id}`, x.kind === 'rank' ? `${x.name} (ทุกเกม)` : x.name]),
+    ...sec.rows.filter((x) => x.kind !== 'bonus').map((x) => [`section:${x.id}`, x.kind === 'rank' ? `${x.name} (ทุกเกม)` : x.name]),
     ...sec.rows.filter((x) => x.kind === 'rank').flatMap((x) => g.rows.filter((gm) => gm.section_id === x.id).map((gm) => [`game:${gm.id}`, `เกม: ${gm.name}`])),
   ]
   const pending = p.rows.filter((x) => x.role === 'pending')

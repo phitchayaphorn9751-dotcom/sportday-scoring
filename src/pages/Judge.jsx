@@ -3,6 +3,7 @@ import { supabase, useRows, fail, notify } from '../lib/supabase'
 import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { GameRanks } from './Bracket.jsx'
 import Bonus from './Bonus.jsx'
+import { bonusWinners } from '../lib/scoring'
 
 /* ---------- ปุ่มตัวเลขให้คะแนน (กดง่าย ไม่ต้องพิมพ์) ---------- */
 function ScorePicker({ max, value, onChange, disabled }) {
@@ -147,6 +148,7 @@ export default function Judge({ profile }) {
   const criteria = useRows('criteria', 'sort_order')
   const results = useRows('game_results', 'game_id')
   const settings = useRows('settings', 'id')
+  const bonusVals = useRows('bonus_values', 'section_id')
   const [access, setAccess] = useState([])
   const [mine, setMine] = useState([])
   const [tab, setTab] = useState(null)
@@ -163,9 +165,10 @@ export default function Judge({ profile }) {
   const can = (scope) => isAdmin || access.includes(scope)
   // เกมที่กรอกได้ในส่วนแบบจัดอันดับ (มีสิทธิ์ทั้งส่วน หรือเฉพาะเกม)
   const gamesOf = (sec) => games.rows.filter((g) => g.section_id === sec.id && (can('section:' + sec.id) || can('game:' + g.id)))
-  const mySections = sections.rows.filter((sec) => (sec.kind === 'criteria' ? can('section:' + sec.id) : gamesOf(sec).length > 0 || can('section:' + sec.id)))
+  const mySections = sections.rows.filter((sec) => sec.kind === 'bonus' ? isAdmin : (sec.kind === 'criteria' ? can('section:' + sec.id) : gamesOf(sec).length > 0 || can('section:' + sec.id)))
 
   const progress = (sec) => {
+    if (sec.kind === 'bonus') return [bonusWinners(sec, teams.rows, bonusVals.rows).length > 0 ? 1 : 0, 1]
     if (sec.kind === 'criteria') {
       const cs = criteria.rows.filter((c) => c.section_id === sec.id)
       const done = teams.rows.filter((t) => cs.length && cs.every((c) => mine.some((m) => m.team_id === t.id && m.criterion_id === c.id))).length
@@ -177,12 +180,7 @@ export default function Judge({ profile }) {
 
   const locked = settings.rows[0]?.locked
   const disabled = Boolean(locked && !isAdmin)
-  const onBonus = isAdmin && tab === 'bonus'
-  const active = onBonus ? null : (mySections.find((s) => s.id === tab) || mySections[0])
-  // โบนัส: สีที่ได้รับตอนนี้ (ใช้โชว์สถานะบนแท็บ)
-  const bonusMode = settings.rows[0]?.bonus_mode || 'auto'
-  const maxM = Math.max(0, ...teams.rows.map((x) => Number(x.member_count)))
-  const bonusCount = teams.rows.filter((x) => (bonusMode === 'manual' ? x.bonus_manual : maxM > 0 && Number(x.member_count) === maxM)).length
+  const active = mySections.find((s) => s.id === tab) || mySections[0]
 
   if (!mySections.length) {
     return (
@@ -208,19 +206,13 @@ export default function Judge({ profile }) {
           return (
             <button key={s.id} onClick={() => setTab(s.id)} className={`seg-item shrink-0 ${active?.id === s.id ? 'seg-item-on' : ''}`}>
               {s.name}
-              <span className={`count ${t > 0 && d === t ? '!bg-emerald-500' : ''}`}>{d}/{t}</span>
+              <span className={`count ${t > 0 && d === t ? '!bg-emerald-500' : ''}`}>{s.kind === 'bonus' ? (d ? '✓' : '–') : `${d}/${t}`}</span>
             </button>
           )
         })}
-        {isAdmin && (
-          <button onClick={() => setTab('bonus')} className={`seg-item shrink-0 ${onBonus ? 'seg-item-on' : ''}`}>
-            ⭐ โบนัส
-            <span className={`count ${bonusCount > 0 ? '!bg-emerald-500 !text-white' : ''}`}>{bonusCount > 0 ? '✓' : '–'}</span>
-          </button>
-        )}
       </div>
 
-      {onBonus && <Bonus onChanged={() => { teams.reload(); settings.reload() }} />}
+      {active?.kind === 'bonus' && <Bonus key={active.id} section={active} teams={teams.rows} values={bonusVals.rows} reload={bonusVals.reload} />}
       {active?.kind === 'criteria' && (
         <CriteriaSheet key={active.id} section={active} teams={teams.rows} criteria={criteria.rows} mine={mine}
           userId={profile.id} onSaved={loadMine} disabled={disabled} />
