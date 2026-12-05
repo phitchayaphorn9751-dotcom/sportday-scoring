@@ -309,7 +309,7 @@ export function CriteriaPage() {
       )}
 
       <div>
-        <H sub="ใช้ร่วมทุกส่วน · เลือกโหมดอัตโนมัติ/ติ๊กเอง และกรอกจำนวนสมาชิกที่เมนู ทีม / สี">โบนัสพิเศษ</H>
+        <H sub="ใช้ร่วมทุกส่วน · เลือกโหมดอัตโนมัติ/ติ๊กเอง และกรอกจำนวนสมาชิกที่ Setting → ทีม / สี">โบนัสพิเศษ</H>
         <div className="card p-5 flex items-end gap-4 flex-wrap">
           <label className="block"><span className="label">คะแนนโบนัส</span>
             <input key={s?.bonus_points} type="number" step="any" className="input w-40 mt-1" defaultValue={s?.bonus_points ?? 3}
@@ -537,13 +537,13 @@ function Audit() {
 }
 
 export function SettingsPage({ sub, me }) {
-  const tabs = [['general', 'ทั่วไป'], ['users', 'ผู้ใช้และสิทธิ์'], ['audit', 'ประวัติการแก้ไข']]
+  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['audit', 'ประวัติการแก้ไข']]
   const active = tabs.some((t) => t[0] === sub) ? sub : 'general'
   const [pending, setPending] = useState(0)
   useEffect(() => { supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending').then(({ count }) => setPending(count || 0)) }, [active])
   return (
     <div className="space-y-5">
-      <div className="seg max-w-xl">
+      <div className="seg max-w-2xl overflow-x-auto">
         {tabs.map(([k, l]) => (
           <a key={k} href={`#/settings/${k}`} className={`seg-item ${active === k ? 'seg-item-on' : ''}`}>
             {l}{k === 'users' && pending > 0 && <span className="count">{pending}</span>}
@@ -551,6 +551,7 @@ export function SettingsPage({ sub, me }) {
         ))}
       </div>
       {active === 'general' && <General />}
+      {active === 'teams' && <TeamsPage />}
       {active === 'users' && <Users me={me} />}
       {active === 'audit' && <Audit />}
     </div>

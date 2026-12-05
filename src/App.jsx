@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { configured, supabase, signInGoogle } from './lib/supabase'
 import Icon from './Icon.jsx'
 import Judge from './pages/Judge.jsx'
-import { Dashboard, CriteriaPage, TeamsPage, SettingsPage } from './pages/Admin.jsx'
+import { Dashboard, CriteriaPage, SettingsPage } from './pages/Admin.jsx'
 import Toaster from './Toast.jsx'
 
 function useHash() {
@@ -122,15 +122,13 @@ const NAV = [
   ['dash', 'Dashboard', 'grid', true],
   ['score', 'กรอกคะแนน', 'edit', false],
   ['criteria', 'เกณฑ์การให้คะแนน', 'list', true],
-  ['teams', 'ทีม / สี', 'users', true],
   ['settings', 'Setting', 'sliders', true],
 ]
 const TITLES = {
   dash: ['Dashboard', 'ผลคะแนนแบบสด · ซ่อน/แสดงอันดับได้ · เห็นได้เฉพาะแอดมิน'],
   score: ['กรอกคะแนน', 'เลือกส่วนด้านบน แล้วให้คะแนนเฉพาะส่วนที่คุณได้รับสิทธิ์'],
   criteria: ['เกณฑ์การให้คะแนน', 'เพิ่ม/ลบ/แก้ส่วน เกม หัวข้อประเมิน สัดส่วน และคะแนนต่ออันดับ'],
-  teams: ['ทีม / สี', 'ชื่อสี โค้ดสี โลโก้ จำนวนสมาชิก และโบนัสพิเศษ'],
-  settings: ['Setting', 'ชื่องาน · ผู้ใช้และสิทธิ์ · ประวัติการแก้ไข · ปิดรับคะแนน'],
+  settings: ['Setting', 'ชื่องาน · ทีม/สี · ผู้ใช้และสิทธิ์ · ประวัติการแก้ไข · ปิดรับคะแนน'],
 }
 
 function Shell({ profile }) {
@@ -141,7 +139,8 @@ function Shell({ profile }) {
   const [me, setMe] = useState(null)
   const isAdmin = profile.role === 'admin'
 
-  const [seg1, seg2] = hash.replace(/^#\/?/, '').split('/')
+  let [seg1, seg2] = hash.replace(/^#\/?/, '').split('/')
+  if (seg1 === 'teams') { seg1 = 'settings'; seg2 = 'teams' } // ลิงก์เก่า
   const tab = isAdmin ? (NAV.some((n) => n[0] === seg1) ? seg1 : 'dash') : 'score'
 
   useEffect(() => { setOpen(false) }, [hash])
@@ -221,7 +220,6 @@ function Shell({ profile }) {
             {tab === 'score' && <Judge profile={profile} />}
             {tab === 'dash' && <Dashboard />}
             {tab === 'criteria' && <CriteriaPage />}
-            {tab === 'teams' && <TeamsPage />}
             {tab === 'settings' && <SettingsPage sub={seg2} me={me} />}
           </div>
         </div>
