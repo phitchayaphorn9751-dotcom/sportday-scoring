@@ -188,9 +188,14 @@ export function Bracket({ game, teams, matches, reloadMatches, reloadResults, us
           </p>
           {ranks.size > 0 && (
             <div className="mt-3 flex flex-col items-start gap-2 text-sm">
-              {byRank(1).length > 0 && <span className="pill pill-orange">🏆 ที่ 1: {byRank(1).join(', ')}</span>}
-              {byRank(2).length > 0 && <span className="pill pill-blue">ที่ 2: {byRank(2).join(', ')}</span>}
-              {byRank(3).length > 0 && <span className="pill pill-green">ที่ 3–4: {byRank(3).join(', ')}</span>}
+              {[
+                ['🥇', 1, byRank(1)[0], 'pill-orange'],
+                ['🥈', 2, byRank(2)[0], 'pill-blue'],
+                ['🥉', 3, byRank(3)[0], 'pill-green'],
+                ['🏅', 4, byRank(3)[1], 'pill-green'],
+              ].filter(([, , name]) => name).map(([medal, n, name, cls]) => (
+                <span key={n} className={`pill ${cls}`}>{medal} {n} · {name}</span>
+              ))}
             </div>
           )}
         </>
