@@ -3,6 +3,7 @@ import { supabase, useRows, useRealtime, fail, notify, confirmBox } from '../lib
 import { computeStandings, fmt } from '../lib/scoring'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
+import McSummary from './MC.jsx'
 
 /* ---------- ตารางแก้ไขได้ในตัว (เพิ่ม/แก้/ลบ + แจ้งเตือนทุกครั้ง) ---------- */
 function EditableTable({ table, rows, reload, columns, defaults, noun = 'รายการ', empty = 'ยังไม่มีข้อมูล' }) {
@@ -91,6 +92,7 @@ export function Dashboard() {
   const matches = useRows('matches', 'round')
   const [show, setShow] = useState(false) // ซ่อนผู้ชนะ/แท่งอันดับไว้ก่อน กดปุ่มเพื่อดู
   const [live, setLive] = useState(false)
+  const [view, setView] = useState('overview') // overview | mc
   const all = [teams, sections, games, results, criteria, scores, settings, judges, access, matches]
   const refresh = () => all.forEach((x) => x.reload())
   useRealtime(['scores', 'game_results', 'matches', 'teams', 'games', 'criteria', 'sections', 'settings', 'profiles'], () => { refresh(); setLive(true) })
@@ -139,6 +141,16 @@ export function Dashboard() {
         </div>
       </div>
 
+      <div className="seg">
+        <button className={`seg-item ${view === 'overview' ? 'seg-item-on' : ''}`} onClick={() => setView('overview')}>📊 ภาพรวม</button>
+        <button className={`seg-item ${view === 'mc' ? 'seg-item-on' : ''}`} onClick={() => setView('mc')}>🎤 สรุปสำหรับพิธีกร</button>
+      </div>
+
+      {view === 'mc' ? (
+        <McSummary standings={standings} teams={teams.rows} sections={sections.rows} games={games.rows} results={results.rows}
+          settings={s} progressOf={progressOf} show={show} onReveal={() => setShow(true)} />
+      ) : (
+      <>
       {/* แท่งอันดับ — ซ่อนไว้จนกว่าจะกดปุ่ม */}
       <div className="card p-6">
         {!show ? (
@@ -265,6 +277,8 @@ export function Dashboard() {
             </table>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   )

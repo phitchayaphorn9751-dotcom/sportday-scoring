@@ -1,0 +1,196 @@
+import { fmt } from '../lib/scoring'
+import { TeamDot, inkOn, tint } from '../Team.jsx'
+import { notify } from '../lib/supabase'
+
+const MEDAL = ['🥇', '🥈', '🥉', '🏅']
+
+/** จัดอันดับตามคะแนนมาก→น้อย (คะแนนเท่ากัน = อันดับเดียวกัน) */
+function placed(items, key) {
+  const s = [...items].sort((a, b) => b[key] - a[key])
+  let r = 0
+  return s.map((x, i) => {
+    if (i === 0 || Math.abs(s[i - 1][key] - x[key]) > 1e-9) r = i + 1
+    return { ...x, place: r }
+  })
+}
+
+const names = (list) => list.map((t) => t.name).join(' และ ')
+
+/** สรุปหน้าเดียวสำหรับพิธีกร: ใครชนะ ชนะอะไร ได้คะแนนเท่าไหร่ + สคริปต์พร้อมอ่าน */
+export default function McSummary({ standings, teams, sections, games, results, settings, progressOf, show, onReveal }) {
+  if (!show) {
+    return (
+      <div className="card p-10 text-center">
+        <div className="text-5xl">🎤</div>
+        <div className="font-extrabold text-xl mt-3">สรุปสำหรับพิธีกร</div>
+        <p className="text-sm text-slate-500 mt-1.5">ผลถูกซ่อนไว้ก่อน เพื่อไม่ให้ใครเห็นก่อนประกาศ กดปุ่มเมื่อพร้อมแล้ว</p>
+        <button className="btn-dark mt-5" onClick={onReveal}>👁 แสดงผลทั้งหมด</button>
+      </div>
+    )
+  }
+  if (!standings.length) return <div className="card p-10 text-center text-slate-400">ยังไม่มีสี/คะแนน</div>
+
+  const teamById = (id) => teams.find((t) => t.id === id)
+  const hasScore = standings.some((r) => r.total > 0)
+  const winners = standings.filter((r) => r.rank === 1)
+  const second = standings.find((r) => r.rank > 1)
+  const gap = second ? winners[0].total - second.total : 0
+  const incomplete = sections.map((x) => ({ x, p: progressOf(x) })).filter(({ p }) => p[1] !== 'green')
+
+  // ชนะกี่เกม (อันดับ 1 ในเกมของส่วนแบบจัดอันดับ)
+  const gameWins = (t) => results.filter((r) => r.team_id === t.id && r.rank === 1 && games.some((g) => g.id === r.game_id)).length
+
+  // สรุปรายส่วน
+  const perSection = sections.map((sec) => {
+    if (sec.kind === 'rank') {
+      const gs = games.filter((g) => g.section_id === sec.id).map((g) => {
+        const at = (k) => teams.filter((t) => results.some((r) => r.game_id === g.id && r.team_id === t.id && r.rank === k))
+        const done = teams.length > 0 && teams.every((t) => results.some((r) => r.game_id === g.id && r.team_id === t.id))
+        return { g, done, first: at(1), second: at(2), third: at(3) }
+      })
+      return { sec, kind: 'rank', games: gs }
+    }
+    const idx = standings[0]?.parts.findIndex((p) => p.section.id === sec.id)
+    const items = standings.map((r) => ({ team: r.team, pct: r.parts[idx]?.pct || 0, raw: r.parts[idx]?.raw || 0, max: r.parts[idx]?.max || 0 }))
+    return { sec, kind: 'criteria', ranking: placed(items, 'pct'), any: items.some((i) => i.pct > 0) }
+  })
+
+  // สคริปต์พร้อมอ่าน: ไล่จากอันดับท้ายขึ้นไปหาที่ 1
+  const lines = []
+  lines.push(`สรุปผลการแข่งขัน ${settings?.event_name || ''}`.trim())
+  perSection.forEach((p) => {
+    if (p.kind === 'rank') {
+      lines.push(`\nส่วน${p.sec.name} (${fmt(p.sec.weight)}%)`)
+      p.games.forEach((x) => {
+        lines.push(x.done
+          ? `- เกม ${x.g.name}: ชนะเลิศคือทีม ${names(x.first)} รองชนะเลิศทีม ${names(x.second)} และอันดับ 3 ร่วมทีม ${names(x.third)}`
+          : `- เกม ${x.g.name}: ยังไม่มีผลสรุป`)
+      })
+    } else if (p.any) {
+      const top = p.ranking.filter((i) => i.place === 1)
+      lines.push(`\nส่วน${p.sec.name} (${fmt(p.sec.weight)}%): ที่ 1 คือทีม ${names(top.map((i) => i.team))} ได้ ${fmt(top[0].pct)} คะแนน`)
+    } else {
+      lines.push(`\nส่วน${p.sec.name}: ยังไม่มีคะแนน`)
+    }
+  })
+  lines.push('\nคะแนนรวมและอันดับ (ประกาศจากท้ายขึ้นไป)')
+  ;[...standings].reverse().forEach((r) => {
+    lines.push(`- อันดับ ${r.rank}: ทีม ${r.team.name} รวม ${fmt(r.total)} คะแนน`)
+  })
+  if (hasScore) lines.push(`\nขอแสดงความยินดีกับทีม ${names(winners.map((w) => w.team))} ผู้ชนะเลิศรวม ด้วยคะแนน ${fmt(winners[0].total)} คะแนน`)
+  const script = lines.join('\n')
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(script); notify('คัดลอกสคริปต์พิธีกรแล้ว') } catch { notify('คัดลอกไม่สำเร็จ ลองเลือกข้อความแล้วคัดลอกเอง', 'err') }
+  }
+
+  return (
+    <div className="space-y-6">
+      {incomplete.length > 0 && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm font-semibold text-amber-700">
+          ⚠ ผลยังไม่ครบ คะแนนอาจเปลี่ยนได้: {incomplete.map(({ x, p }) => `${x.name} (${p[0]})`).join(' · ')}
+        </div>
+      )}
+
+      {/* ผู้ชนะรวม */}
+      {hasScore ? (
+        <div className="rounded-3xl p-7 sm:p-10 text-center shadow-xl"
+          style={{ background: winners.length === 1 ? winners[0].team.color : 'var(--color-orange-500)', color: winners.length === 1 ? inkOn(winners[0].team.color) : '#fff', boxShadow: `0 20px 50px ${tint(winners[0].team.color, 0.35)}` }}>
+          <div className="text-sm font-extrabold tracking-widest opacity-80">🏆 ชนะเลิศรวม</div>
+          <div className="mt-2 text-4xl sm:text-6xl font-black tracking-tight">{names(winners.map((w) => w.team))}</div>
+          <div className="mt-3 text-2xl sm:text-3xl font-extrabold">{fmt(winners[0].total)} คะแนน</div>
+          <div className="mt-2 text-sm sm:text-base font-semibold opacity-90">
+            {winners.length > 1 ? 'คะแนนเท่ากัน' : second ? `นำที่ 2 (${second.team.name}) อยู่ ${fmt(gap)} คะแนน` : ''}
+            {winners.length === 1 && gameWins(winners[0].team) > 0 && ` · ชนะเลิศ ${gameWins(winners[0].team)} เกม`}
+          </div>
+        </div>
+      ) : (
+        <div className="card p-8 text-center text-slate-400">ยังไม่มีคะแนนให้สรุป</div>
+      )}
+
+      {/* อันดับรวม */}
+      <div>
+        <div className="label mb-2">อันดับรวม</div>
+        <div className="space-y-2">
+          {standings.map((r) => (
+            <div key={r.team.id} className="card px-4 py-3.5 flex items-center gap-3 flex-wrap" style={{ borderLeft: `6px solid ${r.team.color}` }}>
+              <span className="text-2xl w-9 text-center">{MEDAL[Math.min(r.rank, 4) - 1]}</span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-extrabold text-lg"><TeamDot team={r.team} size={12} />{r.team.name}</div>
+                <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+                  {r.parts.map((p) => <span key={p.section.id}>{p.section.name} {fmt(p.pct)}</span>)}
+                  {r.bonus > 0 && <span>โบนัส +{fmt(r.bonus)}</span>}
+                  {gameWins(r.team) > 0 && <span>ชนะเลิศ {gameWins(r.team)} เกม</span>}
+                </div>
+              </div>
+              <div className="ml-auto text-right">
+                <div className="text-2xl font-black tabular-nums">{fmt(r.total)}</div>
+                <div className="text-[11px] font-bold text-slate-400">คะแนนรวม</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ชนะอะไรบ้าง */}
+      <div>
+        <div className="label mb-2">ผลแต่ละส่วน (ชนะอะไร ได้เท่าไหร่)</div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {perSection.map((p) => (
+            <div key={p.sec.id} className="card p-5">
+              <div className="flex items-center justify-between">
+                <div className="font-extrabold text-lg">{p.sec.name}</div>
+                <span className="pill pill-slate">{fmt(p.sec.weight)}%</span>
+              </div>
+              {p.kind === 'rank' ? (
+                <div className="mt-3 space-y-3">
+                  {p.games.length === 0 && <div className="text-sm text-slate-400">ยังไม่มีเกม</div>}
+                  {p.games.map((x) => (
+                    <div key={x.g.id} className="rounded-2xl border border-slate-200 p-3">
+                      <div className="flex items-center gap-2 font-bold">
+                        {x.g.name}
+                        {x.done ? <span className="pill pill-green">จบแล้ว</span> : <span className="pill pill-slate">ยังไม่จบ</span>}
+                      </div>
+                      {x.done ? (
+                        <div className="mt-2 text-sm space-y-1">
+                          <div>🥇 <b>{names(x.first)}</b></div>
+                          <div>🥈 {names(x.second)}</div>
+                          <div>🥉 {names(x.third)} <span className="text-xs text-slate-400">(ร่วม)</span></div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : p.any ? (
+                <div className="mt-3 space-y-2">
+                  {p.ranking.map((i) => (
+                    <div key={i.team.id} className="flex items-center gap-2.5 text-sm">
+                      <span className="w-7 text-center text-lg">{i.pct > 0 ? MEDAL[Math.min(i.place, 4) - 1] : '–'}</span>
+                      <TeamDot team={i.team} size={10} />
+                      <span className={i.place === 1 ? 'font-extrabold' : 'font-semibold'}>{i.team.name}</span>
+                      <span className="ml-auto tabular-nums font-bold">{fmt(i.pct)}</span>
+                      <span className="text-xs text-slate-400 w-16 text-right">จาก {fmt(p.sec.weight)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-3 text-sm text-slate-400">ยังไม่มีคะแนน</div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* สคริปต์ */}
+      <div className="card p-5">
+        <div className="flex items-center gap-3">
+          <div>
+            <div className="font-extrabold text-lg">สคริปต์พร้อมอ่าน</div>
+            <div className="text-sm text-slate-500">สร้างจากผลล่าสุดอัตโนมัติ กดคัดลอกไปแก้หรือพิมพ์ต่อได้</div>
+          </div>
+          <button className="btn-light ml-auto" onClick={copy}>📋 คัดลอก</button>
+        </div>
+        <textarea className="input w-full mt-3 text-sm leading-relaxed" rows={Math.min(18, lines.length + 3)} value={script} readOnly />
+      </div>
+    </div>
+  )
+}
