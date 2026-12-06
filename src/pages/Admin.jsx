@@ -753,7 +753,7 @@ export function SettingsPage({ sub, me }) {
     <div className="space-y-5">
       <div className="seg max-w-2xl overflow-x-auto">
         {tabs.map(([k, l]) => (
-          <a key={k} href={`#/settings/${k}`} className={`seg-item ${active === k ? 'seg-item-on' : ''}`}>
+          <a key={k} href={`#/settings/${k}`} className={`seg-item shrink-0 ${active === k ? 'seg-item-on' : ''}`}>
             {l}{k === 'users' && pending > 0 && <span className="count">{pending}</span>}
           </a>
         ))}

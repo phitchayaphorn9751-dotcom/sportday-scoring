@@ -56,7 +56,7 @@ export default function Toaster() {
       )}
       {adj && (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/60 backdrop-blur-[2px] p-4" onClick={cancelAdj}>
-          <form className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-7 animate-[pop_.18s_ease-out]" onClick={(e) => e.stopPropagation()}
+          <form className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-6 sm:p-7 animate-[pop_.18s_ease-out] modal-scroll" onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => { e.preventDefault(); submitAdj() }}>
             <div className="mx-auto w-16 h-16 rounded-full grid place-items-center text-3xl font-black bg-purple-100 text-purple-600">±</div>
             <div className="mt-4 text-lg font-extrabold text-center">ปรับคะแนน</div>

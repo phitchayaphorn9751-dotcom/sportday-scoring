@@ -83,7 +83,7 @@ function Setup() {
 function Login() {
   return (
     <Center>
-      <div className="card p-10 max-w-md w-full text-center">
+      <div className="card p-6 sm:p-10 max-w-md w-full text-center">
         <div className="flex justify-center"><Brand /></div>
         <h1 className="mt-8 text-2xl font-extrabold">ระบบให้คะแนนกีฬาสี</h1>
         <p className="mt-2 text-sm text-slate-500">สำหรับกรรมการและผู้ดูแลระบบ เข้าสู่ระบบด้วยบัญชี Google</p>
@@ -206,17 +206,17 @@ function Shell({ profile }) {
         </div>
       </aside>
 
-      <main className="lg:ml-72 px-5 pt-6 pb-28 lg:px-12 lg:py-12">
-        <div className="max-w-6xl">
+      <main className="lg:ml-72 px-4 sm:px-6 pt-5 pb-28 lg:px-12 lg:py-12">
+        <div className="max-w-6xl 2xl:max-w-[96rem]">
           <div className="flex items-start gap-4">
             <div className="w-2.5 h-11 rounded-full bg-orange-500 mt-1" />
             <div>
               {event.event_name && <div className="label !text-orange-500">{event.event_name}</div>}
-              <h1 className="text-3xl lg:text-4xl font-extrabold leading-tight">{title}</h1>
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight">{title}</h1>
               <p className="text-sm text-slate-500 mt-1">{tab === 'score' && event.event_detail ? event.event_detail : sub}</p>
             </div>
           </div>
-          <div className="mt-8">
+          <div className="mt-6 lg:mt-8">
             {tab === 'score' && <Judge profile={profile} />}
             {tab === 'dash' && <Dashboard />}
             {tab === 'criteria' && <CriteriaPage />}

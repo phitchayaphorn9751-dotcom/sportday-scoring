@@ -70,3 +70,33 @@ select option { background: #0e2419; color: #e8ebf5; }
 .btn-dark { box-shadow: 0 6px 18px rgba(139,92,246,.32); }
 
 @keyframes pop { from { opacity: 0; transform: scale(.94) translateY(6px); } to { opacity: 1; transform: none; } }
+
+
+/* ---------- Responsive: มือถือ / แท็บเล็ต / จอใหญ่ / แนวนอน ---------- */
+/* จอกว้างหรือมือถือแนวนอน = จัดกระดานคะแนนแนวซ้าย-ขวา */
+@custom-variant wide {
+  @media (min-width: 1024px) { @slot; }
+  @media (min-width: 560px) and (orientation: landscape) { @slot; }
+}
+
+html { -webkit-text-size-adjust: 100%; }
+main { min-width: 0; }
+img, svg { max-width: 100%; }
+button, a, select { touch-action: manipulation; }
+.seg-item { white-space: nowrap; }
+
+/* มือถือ: ป้องกัน iOS ซูมเองตอนแตะช่องกรอก + ปรับขนาดให้กดง่าย */
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px !important; }
+  .seg { padding: .25rem; gap: .25rem; }
+  .seg-item { padding: .65rem .9rem; font-size: .8125rem; }
+  .card { border-radius: 1.25rem; }
+  .btn-dark, .btn-light { padding-left: 1rem; padding-right: 1rem; }
+  h1 { word-break: break-word; }
+}
+/* จอสูงไม่พอ (มือถือแนวนอน) */
+@media (max-height: 480px) { .modal-scroll { max-height: 92vh; } }
+.modal-scroll { max-height: 90vh; overflow-y: auto; }
+/* จอใหญ่/ทีวี */
+@media (min-width: 1536px) { html { font-size: 17px; } }
+@media (min-width: 1920px) { html { font-size: 19px; } }
