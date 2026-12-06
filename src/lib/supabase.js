@@ -20,6 +20,10 @@ export const notify = (msg, type = 'ok') =>
 export const confirmBox = (msg, okLabel = 'ยืนยัน') =>
   new Promise((resolve) => window.dispatchEvent(new CustomEvent('confirmbox', { detail: { msg, okLabel, resolve } })))
 
+/** ป๊อปอัปกรอกคะแนนที่ปรับ + เหตุผล คืน Promise<{points, reason} | null> */
+export const adjustBox = (title, current = []) =>
+  new Promise((resolve) => window.dispatchEvent(new CustomEvent('adjustbox', { detail: { title, current, resolve } })))
+
 /** แจ้ง error ถ้ามี (คืน true เมื่อมี error) */
 export const fail = (error) => {
   if (error) { notify(error.message, 'err'); return true }

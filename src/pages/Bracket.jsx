@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { supabase, useRows, useRealtime, fail, notify, confirmBox } from '../lib/supabase'
+import { supabase, useRows, useRealtime, fail, notify, confirmBox, adjustBox } from '../lib/supabase'
 import { TeamDot } from '../Team.jsx'
 import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
 
@@ -7,6 +7,23 @@ import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFr
 export function Bracket({ game, index = 0, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
+  const adjs = useRows('score_adjustments', 'created_at')
+  useRealtime(['score_adjustments'], () => adjs.reload())
+  const adjOf = (tid) => (canDraw ? adjs.rows.filter((a) => a.game_id === game.id && a.team_id === tid) : [])
+  const adjust = async (t) => {
+    const cur = adjOf(t.id)
+    const r = await adjustBox(`${t.name} · ${game.name}`, cur)
+    if (!r) return
+    if (r.del) {
+      if (!(await confirmBox('ลบรายการปรับคะแนนนี้?', 'ลบ'))) return
+      if (fail((await supabase.from('score_adjustments').delete().eq('id', r.del)).error)) return
+      notify('ลบการปรับคะแนนแล้ว'); adjs.reload(); return
+    }
+    const { error } = await supabase.from('score_adjustments').insert({ team_id: t.id, game_id: game.id, section_id: game.section_id, points: r.points, reason: r.reason })
+    if (fail(error)) return
+    notify(`ปรับคะแนน ${t.name} ${r.points > 0 ? '+' : ''}${r.points} แล้ว`)
+    adjs.reload()
+  }
   const ms = useMemo(() => matches.filter((m) => m.game_id === game.id).sort((a, b) => a.round - b.round || a.slot - b.slot), [matches, game.id])
   const R = ms.length ? Math.max(...ms.map((m) => m.round)) : 0
   const teamOf = (id) => teams.find((t) => t.id === id)
@@ -246,6 +263,8 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                   <span className="text-xs opacity-70">{n}</span>
                   {t && <TeamDot team={t} />}
                   <span className="truncate">{t?.name || 'ยังไม่มี'}</span>
+                  {t && adjOf(t.id).length > 0 && (() => { const sum = adjOf(t.id).reduce((x, a) => x + Number(a.points), 0); return <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span> })()}
+                  {t && canDraw && <button type="button" className="btn-light ml-auto !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
                 </div>
               ))}
             </div>

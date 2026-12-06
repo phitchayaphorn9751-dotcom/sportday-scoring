@@ -658,74 +658,6 @@ function Audit() {
   )
 }
 
-/* ---------- ปรับคะแนนเอง (+/−) พร้อมเหตุผล ---------- */
-function AdjustPage() {
-  const teams = useRows('teams', 'sort_order')
-  const sections = useRows('sections', 'sort_order')
-  const games = useRows('games', 'sort_order')
-  const adjs = useRows('score_adjustments', 'created_at')
-  useRealtime(['score_adjustments'], () => adjs.reload())
-  const [f, setF] = useState({ team_id: '', where: '', points: '', reason: '' })
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
-  const nameOf = (list, id) => list.rows.find((x) => x.id === id)?.name
-  const add = async () => {
-    const points = Number(f.points)
-    if (!f.team_id || !points || !f.reason.trim()) return notify('เลือกสี ใส่คะแนน (+/−) และเหตุผลให้ครบ', 'err')
-    const [kind, id] = f.where.split(':')
-    const row = { team_id: f.team_id, points, reason: f.reason.trim(), section_id: kind === 'section' ? id : kind === 'game' ? games.rows.find((g) => g.id === id)?.section_id : null, game_id: kind === 'game' ? id : null }
-    if (fail((await supabase.from('score_adjustments').insert(row)).error)) return
-    notify(`ปรับคะแนน ${nameOf(teams, f.team_id)} ${points > 0 ? '+' : ''}${points} แล้ว`)
-    setF({ team_id: f.team_id, where: f.where, points: '', reason: '' })
-    adjs.reload()
-  }
-  const del = async (a) => {
-    if (!(await confirmBox(`ลบการปรับคะแนน ${nameOf(teams, a.team_id)} ${a.points > 0 ? '+' : ''}${a.points} (${a.reason})?`, 'ลบ'))) return
-    if (fail((await supabase.from('score_adjustments').delete().eq('id', a.id)).error)) return
-    notify('ลบการปรับคะแนนแล้ว'); adjs.reload()
-  }
-  return (
-    <div className="space-y-4 max-w-3xl">
-      <p className="text-sm text-slate-500">ใช้เมื่อต้องการให้/หักคะแนนนอกเหนือจากที่ตั้งค่าไว้ (เช่น โดนหักฟาวล์ ได้คะแนนพิเศษ) คะแนนจะบวกเข้าคะแนนรวมของสีนั้นโดยตรง และลงประวัติการแก้ไข</p>
-      <div className="card p-5 grid gap-3 sm:grid-cols-2">
-        <label><div className="label mb-1">สี</div>
-          <select className="input w-full" value={f.team_id} onChange={(e) => set('team_id', e.target.value)}>
-            <option value="">เลือกสี…</option>{teams.rows.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select></label>
-        <label><div className="label mb-1">เกี่ยวกับ</div>
-          <select className="input w-full" value={f.where} onChange={(e) => set('where', e.target.value)}>
-            <option value="">ทั่วไป</option>
-            {sections.rows.map((x) => <option key={x.id} value={`section:${x.id}`}>ส่วน {x.name}</option>)}
-            {games.rows.map((g) => <option key={g.id} value={`game:${g.id}`}>เกม {g.name}</option>)}
-          </select></label>
-        <label><div className="label mb-1">คะแนน (+ เพิ่ม / − หัก)</div>
-          <input type="number" step="any" className="input w-full" placeholder="เช่น 2 หรือ -1.5" value={f.points} onChange={(e) => set('points', e.target.value)} /></label>
-        <label><div className="label mb-1">เหตุผล</div>
-          <input className="input w-full" placeholder="เช่น ฟาวล์ซ้ำ / ร่วมกิจกรรมพิเศษ" value={f.reason} onChange={(e) => set('reason', e.target.value)} /></label>
-        <div className="sm:col-span-2"><button className="btn" onClick={add}>บันทึกการปรับคะแนน</button></div>
-      </div>
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className="text-left border-b border-slate-200">
-            <th className="label p-4">สี</th><th className="label p-4">เกี่ยวกับ</th><th className="label p-4 text-right">คะแนน</th><th className="label p-4">เหตุผล</th><th className="p-4" />
-          </tr></thead>
-          <tbody>
-            {[...adjs.rows].reverse().map((a) => (
-              <tr key={a.id} className="border-b border-slate-100 last:border-0">
-                <td className="p-4 font-semibold">{nameOf(teams, a.team_id) || '–'}</td>
-                <td className="p-4">{nameOf(games, a.game_id) || nameOf(sections, a.section_id) || 'ทั่วไป'}</td>
-                <td className="p-4 text-right"><span className={`pill ${a.points > 0 ? 'pill-green' : 'pill-red'}`}>{a.points > 0 ? '+' : ''}{fmt(Number(a.points))}</span></td>
-                <td className="p-4">{a.reason}</td>
-                <td className="p-4 text-right"><button className="btn-danger" onClick={() => del(a)}>ลบ</button></td>
-              </tr>
-            ))}
-            {!adjs.rows.length && <tr><td colSpan={5} className="p-8 text-center text-slate-400">ยังไม่มีการปรับคะแนน</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
 /* ---------- รีเซ็ตคะแนนรายส่วน / รายเกม / รายสี / รายกรรมการ ---------- */
 function ResetPage() {
   const sections = useRows('sections', 'sort_order')
@@ -807,7 +739,7 @@ function ResetPage() {
 }
 
 export function SettingsPage({ sub, me }) {
-  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['adjust', 'ปรับคะแนน'], ['reset', 'รีเซ็ตคะแนน'], ['audit', 'ประวัติการแก้ไข']]
+  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['reset', 'รีเซ็ตคะแนน'], ['audit', 'ประวัติการแก้ไข']]
   const active = tabs.some((t) => t[0] === sub) ? sub : 'general'
   const [pending, setPending] = useState(0)
   useEffect(() => { supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending').then(({ count }) => setPending(count || 0)) }, [active])
@@ -823,7 +755,6 @@ export function SettingsPage({ sub, me }) {
       {active === 'general' && <General />}
       {active === 'teams' && <TeamsPage />}
       {active === 'users' && <Users me={me} />}
-      {active === 'adjust' && <AdjustPage />}
       {active === 'reset' && <ResetPage />}
       {active === 'audit' && <Audit />}
     </div>
