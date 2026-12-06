@@ -72,7 +72,7 @@ const H = ({ children, sub }) => (
   <div className="mb-4"><h2 className="text-xl font-extrabold">{children}</h2>{sub && <p className="text-sm text-slate-500 mt-0.5">{sub}</p>}</div>
 )
 
-/* แต้มแต่ละเกม แต่ละยก (แสดงเมื่อกด "แสดงอันดับและผู้ชนะ") */
+/* แต้มแต่ละเกม แต่ละยก (แสดงตลอด ไม่ซ่อน) */
 function GameScores({ sections, games, matches, teams, results }) {
   const teamOf = (id) => teams.find((t) => t.id === id)
   const list = games.filter((g) => sections.some((x) => x.id === g.section_id && x.kind === 'rank'))
@@ -83,7 +83,7 @@ function GameScores({ sections, games, matches, teams, results }) {
   }
   return (
     <div>
-      <H sub="แต้มของแต่ละคู่ แต่ละยก และคะแนนรวม (เห็นเมื่อกดแสดงอันดับและผู้ชนะ)">แต้มแต่ละเกม</H>
+      <H sub="แต้มของแต่ละคู่ แต่ละยก และคะแนนรวม อัปเดตสด">แต้มแต่ละเกม</H>
       <div className="grid gap-4 lg:grid-cols-2">
         {list.map((g) => {
           const ms = matches.filter((m) => m.game_id === g.id && !m.is_bye).sort((a, b) => b.round - a.round || a.slot - b.slot)
@@ -256,6 +256,9 @@ export function Dashboard() {
         )}
       </div>
 
+      {/* แต้มแต่ละเกม/แต่ละยก — อยู่ใต้โซนอันดับ และแสดงตลอด (ไม่ซ่อน) */}
+      <GameScores sections={sections.rows} games={games.rows} matches={matches.rows} teams={teams.rows} results={results.rows} />
+
       {/* คะแนนแยกตามส่วน — realtime */}
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
@@ -288,8 +291,6 @@ export function Dashboard() {
           </tbody>
         </table>
       </div>
-
-      {show && <GameScores sections={sections.rows} games={games.rows} matches={matches.rows} teams={teams.rows} results={results.rows} />}
 
       {sections.rows.length > 0 && (
         <div>
