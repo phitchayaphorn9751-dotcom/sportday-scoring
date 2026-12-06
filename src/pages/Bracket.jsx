@@ -268,6 +268,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
 
   // ---------- กระดานคะแนนเต็มจอ (เปิดจากปุ่มใต้แต่ละคู่) ----------
   const [board, setBoard] = useState(null)
+  const [viewOnly, setViewOnly] = useState(false) // โหมดดูอย่างเดียว (ฉายจอ): กดแต้มไม่ได้ และตามยกล่าสุดอัตโนมัติ
   const [curSet, setCurSet] = useState(0)
   const shownSets = (m) => {
     return bestOf
@@ -279,7 +280,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
   }
   useEffect(() => {
     if (!board) return
-    const onKey = (e) => e.key === 'Escape' && setBoard(null)
+    const onKey = (e) => { if (e.key === 'Escape') { setBoard(null); setViewOnly(false) } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [board])
@@ -325,8 +326,9 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
         const bm = board && ms.find((x) => x.id === board)
         if (!bm || !bm.team_a || !bm.team_b) return null
         const st = setsOf(bm), tl = tally(bm), shown = shownSets(bm)
-        const cs = Math.min(curSet, shown - 1)
-        const locked = Boolean(bm.winner) || disabled
+        const lastScored = st.reduce((n, x, i) => ((x?.[0] || 0) + (x?.[1] || 0) > 0 ? i : n), 0)
+        const cs = viewOnly ? Math.min(lastScored, shown - 1) : Math.min(curSet, shown - 1)
+        const locked = Boolean(bm.winner) || disabled || viewOnly
         const winner = teamOf(bm.winner)
         const Side = ({ k }) => {
           const t = teamOf(bm[k])
@@ -365,8 +367,9 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
               <span className="pill pill-slate">{roundName(bm.round, R)}</span>
               <span className="rounded-full bg-purple-500 text-white font-black px-4 py-1 text-base sm:text-lg">{bestOf > 1 ? `ยก ${cs + 1} / ${bestOf}` : 'ยก 1'}</span>
               <div className="ml-auto flex gap-2">
+                <button type="button" className={viewOnly ? 'btn-dark' : 'btn-light'} onClick={() => setViewOnly(!viewOnly)}>{viewOnly ? '✎ กลับไปกรอกคะแนน' : '👁 ดูอย่างเดียว'}</button>
                 <button type="button" className="btn-light" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⛶ เต็มจอ</button>
-                <button type="button" className="btn-dark" onClick={() => setBoard(null)}>✕ ปิด</button>
+                <button type="button" className="btn-dark" onClick={() => { setBoard(null); setViewOnly(false) }}>✕ ปิด</button>
               </div>
             </div>
             <div className="flex-1 flex flex-col wide:flex-row min-h-0">
@@ -378,7 +381,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                 </div>
                 <div className="flex wide:flex-col gap-2 flex-wrap justify-center">
                   {Array.from({ length: shown }, (_, i) => (
-                    <button key={i} type="button" onClick={() => setCurSet(i)}
+                    <button key={i} type="button" disabled={viewOnly} onClick={() => setCurSet(i)}
                       className={`rounded-xl px-3 py-2 text-sm font-extrabold border-2 ${i === cs ? 'border-purple-400 bg-purple-500/20' : 'border-white/10 bg-white/5'}`}>
                       ยก {i + 1}<span className="ml-2 tabular-nums text-slate-300">{st[i]?.[0] ?? 0} - {st[i]?.[1] ?? 0}</span>
                     </button>
@@ -387,7 +390,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                 {winner ? (
                   <div className="text-center">
                     <div className="text-xl font-black">🏆 {winner.name} ชนะ</div>
-                    {!disabled && <button type="button" className="btn-light mt-2" onClick={() => { reopen(bm) }}>แก้ไขผล</button>}
+                    {!disabled && !viewOnly && <button type="button" className="btn-light mt-2" onClick={() => { reopen(bm) }}>แก้ไขผล</button>}
                   </div>
                 ) : !locked && (
                   <div className="flex wide:flex-col gap-2 w-full">
