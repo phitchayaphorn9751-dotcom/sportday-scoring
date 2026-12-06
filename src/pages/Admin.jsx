@@ -604,6 +604,16 @@ function Audit() {
   useEffect(() => { load() }, [who])
   useRealtime(['audit_log'], load)
   const name = (id) => { const p = people.rows.find((x) => x.id === id); return p ? (p.display_name || p.email) : '(ผู้ใช้ที่ถูกลบ)' }
+  const clear = async (days) => {
+    const msg = days ? `ลบประวัติที่เก่ากว่า ${days} วัน?` : 'ลบประวัติการแก้ไขทั้งหมด? (กู้คืนไม่ได้)'
+    if (!(await confirmBox(msg, 'ลบประวัติ'))) return
+    let q = supabase.from('audit_log').delete()
+    q = days ? q.lt('created_at', new Date(Date.now() - days * 864e5).toISOString()) : q.gte('id', 0)
+    const { error } = await q
+    if (fail(error)) return
+    notify(days ? `ลบประวัติที่เก่ากว่า ${days} วันแล้ว` : 'ลบประวัติทั้งหมดแล้ว')
+    load()
+  }
   return (
     <div className="space-y-4">
       <div className="flex gap-3 items-center flex-wrap">
@@ -612,7 +622,9 @@ function Audit() {
           {people.rows.filter((p) => p.role !== 'pending').map((p) => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
         </select>
         <button className="btn-light" onClick={load}><Icon name="refresh" size={16} /> รีเฟรช</button>
-        <span className="text-sm text-slate-500 ml-auto">แสดงล่าสุด {rows?.length ?? 0} รายการ · ลบ/แก้ประวัติไม่ได้</span>
+        <button className="btn-danger" onClick={() => clear(7)}>ลบที่เก่ากว่า 7 วัน</button>
+        <button className="btn-danger" onClick={() => clear(0)}>ลบทั้งหมด</button>
+        <span className="text-sm text-slate-500 ml-auto">แสดงล่าสุด {rows?.length ?? 0} รายการ</span>
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
@@ -642,8 +654,87 @@ function Audit() {
   )
 }
 
+/* ---------- รีเซ็ตคะแนนรายส่วน / รายเกม / รายสี / รายกรรมการ ---------- */
+function ResetPage() {
+  const sections = useRows('sections', 'sort_order')
+  const games = useRows('games', 'sort_order')
+  const teams = useRows('teams', 'sort_order')
+  const criteria = useRows('criteria', 'sort_order')
+  const people = useRows('profiles', 'created_at')
+  const [teamId, setTeamId] = useState('')
+  const [judgeId, setJudgeId] = useState('')
+  const judges = people.rows.filter((p) => p.role && p.role !== 'pending')
+
+  const run = async (msg, jobs, done) => {
+    if (!(await confirmBox(`${msg}\n(กู้คืนไม่ได้)`, 'รีเซ็ต'))) return
+    for (const j of jobs) { if (fail((await j).error)) return }
+    notify(done)
+  }
+  const ids = (sec) => criteria.rows.filter((c) => c.section_id === sec.id).map((c) => c.id)
+  const gamesOf = (sec) => games.rows.filter((g) => g.section_id === sec.id)
+
+  const resetGame = (g) => run(`รีเซ็ตผลของเกม "${g.name}" (สายแข่ง + อันดับ)?`, [
+    supabase.from('matches').delete().eq('game_id', g.id),
+    supabase.from('game_results').delete().eq('game_id', g.id),
+  ], `รีเซ็ตเกม ${g.name} แล้ว`)
+
+  const resetCriteria = (sec, extra) => {
+    const cid = ids(sec)
+    if (!cid.length) return notify('ส่วนนี้ยังไม่มีหัวข้อให้คะแนน', 'info')
+    let q = supabase.from('scores').delete().in('criterion_id', cid)
+    if (extra?.team) q = q.eq('team_id', extra.team.id)
+    if (extra?.judge) q = q.eq('judge_id', extra.judge.id)
+    const who = extra?.team ? ` ของสี ${extra.team.name}` : extra?.judge ? ` ของ ${extra.judge.display_name || extra.judge.email}` : ''
+    return run(`รีเซ็ตคะแนน "${sec.name}"${who}?`, [q], `รีเซ็ตคะแนน ${sec.name}${who} แล้ว`)
+  }
+  const resetBonus = (sec) => run(`รีเซ็ตโบนัส "${sec.name}"?`, [supabase.from('bonus_values').delete().eq('section_id', sec.id)], `รีเซ็ต ${sec.name} แล้ว`)
+  const resetAll = () => run('รีเซ็ตคะแนนทั้งหมดทุกส่วน?', [
+    supabase.from('scores').delete().not('id', 'is', null),
+    supabase.from('matches').delete().not('id', 'is', null),
+    supabase.from('game_results').delete().not('game_id', 'is', null),
+    supabase.from('bonus_values').delete().not('section_id', 'is', null),
+  ], 'รีเซ็ตคะแนนทั้งหมดแล้ว')
+
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <p className="text-sm text-slate-500">ลบเฉพาะคะแนน/ผลแข่ง — ทีม หัวข้อ และการตั้งค่าไม่หาย ทุกปุ่มมีให้ยืนยันก่อน</p>
+      {sections.rows.map((sec) => (
+        <div key={sec.id} className="card p-5 space-y-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="font-extrabold text-lg">{sec.name}</div>
+            <span className="pill pill-slate">{sec.kind === 'rank' ? 'จัดอันดับ' : sec.kind === 'bonus' ? 'โบนัส' : 'ตามเกณฑ์'}</span>
+            {sec.kind === 'criteria' && <button className="btn-danger ml-auto" onClick={() => resetCriteria(sec)}>รีเซ็ตทั้งส่วน</button>}
+            {sec.kind === 'bonus' && <button className="btn-danger ml-auto" onClick={() => resetBonus(sec)}>รีเซ็ตทั้งส่วน</button>}
+          </div>
+          {sec.kind === 'rank' && (
+            <div className="flex flex-wrap gap-2">
+              {gamesOf(sec).map((g) => <button key={g.id} className="btn-danger" onClick={() => resetGame(g)}>รีเซ็ต {g.name}</button>)}
+              {!gamesOf(sec).length && <span className="text-sm text-slate-400">ยังไม่มีเกม</span>}
+            </div>
+          )}
+          {sec.kind === 'criteria' && (
+            <div className="flex flex-wrap gap-2 items-center">
+              <select className="input" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+                <option value="">เลือกสี…</option>
+                {teams.rows.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <button className="btn-danger" disabled={!teamId} onClick={() => resetCriteria(sec, { team: teams.rows.find((t) => t.id === teamId) })}>รีเซ็ตเฉพาะสีนี้</button>
+              <select className="input" value={judgeId} onChange={(e) => setJudgeId(e.target.value)}>
+                <option value="">เลือกกรรมการ…</option>
+                {judges.map((p) => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
+              </select>
+              <button className="btn-danger" disabled={!judgeId} onClick={() => resetCriteria(sec, { judge: judges.find((p) => p.id === judgeId) })}>รีเซ็ตเฉพาะกรรมการนี้</button>
+            </div>
+          )}
+        </div>
+      ))}
+      <button className="btn-danger" onClick={resetAll}>รีเซ็ตคะแนนทั้งหมด</button>
+    </div>
+  )
+}
+
 export function SettingsPage({ sub, me }) {
-  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['audit', 'ประวัติการแก้ไข']]
+  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['reset', 'รีเซ็ตคะแนน'], ['audit', 'ประวัติการแก้ไข']]
   const active = tabs.some((t) => t[0] === sub) ? sub : 'general'
   const [pending, setPending] = useState(0)
   useEffect(() => { supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending').then(({ count }) => setPending(count || 0)) }, [active])
@@ -659,6 +750,7 @@ export function SettingsPage({ sub, me }) {
       {active === 'general' && <General />}
       {active === 'teams' && <TeamsPage />}
       {active === 'users' && <Users me={me} />}
+      {active === 'reset' && <ResetPage />}
       {active === 'audit' && <Audit />}
     </div>
   )
