@@ -232,14 +232,13 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     run(() => persist(applyWinner(ms, m.id, cancel ? null : teamId)), cancel ? 'ยกเลิกผลคู่นี้แล้ว' : `${teamOf(teamId)?.name} ชนะ`)
   }
 
-  // แต่ละคู่แข่งหลายยก (best_of) นับแต้มต่อยกด้วย + / − ใครแต้มมากกว่าชนะยกนั้น ชนะเกินครึ่ง (เช่น 3 ยก ชนะ 2) แล้วกด "จบเกม" เพื่อสรุปผู้ชนะ
+  // แต่ละคู่แข่งหลายยก (best_of) นับแต้มต่อยกด้วย + / − แล้วรวมแต้มทุกยก ใครรวมมากกว่าชนะ แล้วกด "จบเกม" เพื่อสรุปผู้ชนะ
   const bestOf = Math.max(1, Number(game.best_of) || 1)
-  const need = Math.floor(bestOf / 2) + 1
   const [pend, setPend] = useState({})
   const setsOf = (m) => pend[m.id] ?? m.sets ?? []
   const tally = (m) => {
     const st = setsOf(m)
-    return { a: st.filter((x) => x[0] > x[1]).length, b: st.filter((x) => x[1] > x[0]).length, played: st.filter((x) => x[0] !== x[1]).length }
+    return { a: st.reduce((n, x) => n + (x[0] || 0), 0), b: st.reduce((n, x) => n + (x[1] || 0), 0) }
   }
   const bump = async (m, key, i, delta) => {
     if (disabled || m.is_bye || m.winner || !m.team_a || !m.team_b) return
@@ -256,8 +255,8 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
   const finish = (m) => {
     if (disabled || busy || m.is_bye || m.winner || !m.team_a || !m.team_b) return
     const t = tally(m)
-    if (t.a < need && t.b < need) return notify(`ยังไม่มีสีที่ชนะครบ ${need} ยก (ตอนนี้ ${t.a}-${t.b}) นับแต้มยกต่อไป หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง`, 'info')
-    const w = t.a >= need ? m.team_a : m.team_b
+    if (t.a === t.b) return notify(`คะแนนรวมเสมอกัน ${t.a} - ${t.b} ยังจบเกมไม่ได้ นับแต้มต่อ หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง`, 'info')
+    const w = t.a > t.b ? m.team_a : m.team_b
     run(() => persist(applyWinner(ms.map((x) => (x.id === m.id ? { ...x, sets: setsOf(m) } : x)), m.id, w)),
       `จบเกม ${teamOf(m.team_a)?.name} ${t.a} - ${t.b} ${teamOf(m.team_b)?.name} · ${teamOf(w)?.name} ชนะ`)
   }
@@ -271,10 +270,13 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
   const [board, setBoard] = useState(null)
   const [curSet, setCurSet] = useState(0)
   const shownSets = (m) => {
-    const st = setsOf(m), t = tally(m)
-    return t.a >= need || t.b >= need || m.winner ? Math.max(1, st.length) : Math.min(bestOf, Math.max(st.length, t.played + 1))
+    return bestOf
   }
-  const openBoard = (m) => { setCurSet(shownSets(m) - 1); setBoard(m.id) }
+  const openBoard = (m) => {
+    const st = setsOf(m)
+    const first = Array.from({ length: bestOf }, (_, i) => i).find((i) => ((st[i]?.[0] || 0) + (st[i]?.[1] || 0)) === 0)
+    setCurSet(m.winner ? 0 : first ?? bestOf - 1); setBoard(m.id)
+  }
   useEffect(() => {
     if (!board) return
     const onKey = (e) => e.key === 'Escape' && setBoard(null)
@@ -323,27 +325,21 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
         const bm = board && ms.find((x) => x.id === board)
         if (!bm || !bm.team_a || !bm.team_b) return null
         const st = setsOf(bm), tl = tally(bm), shown = shownSets(bm)
-        const over = tl.a >= need || tl.b >= need
         const cs = Math.min(curSet, shown - 1)
         const locked = Boolean(bm.winner) || disabled
         const winner = teamOf(bm.winner)
-        const curDecided = st[cs] && st[cs][0] !== st[cs][1]
         const Side = ({ k }) => {
           const t = teamOf(bm[k])
           const idx = k === 'team_a' ? 0 : 1
           const v = st[cs]?.[idx] ?? 0
-          const wins = idx === 0 ? tl.a : tl.b
+          const total = idx === 0 ? tl.a : tl.b
           const isW = bm.winner && bm.winner === bm[k]
           return (
             <div className={`flex-1 min-h-[16rem] wide:min-h-0 flex flex-col items-center justify-center gap-2 sm:gap-4 p-4 sm:p-6 relative transition ${bm.winner && !isW ? 'opacity-45' : ''}`}
               style={{ background: t?.color || '#334155', color: ink(t?.color) }}>
               {isW && <div className="absolute top-4 text-4xl">🏆</div>}
               <div className="text-2xl sm:text-4xl wide:text-5xl font-black text-center break-words max-w-full">{t?.name}</div>
-              <div className="flex gap-2">
-                {Array.from({ length: need }, (_, i) => (
-                  <span key={i} className="w-5 h-5 rounded-full border-2" style={{ borderColor: 'currentColor', background: i < wins ? 'currentColor' : 'transparent' }} />
-                ))}
-              </div>
+              <div className="text-sm sm:text-base font-extrabold opacity-90">คะแนนรวม <span className="text-2xl sm:text-3xl tabular-nums">{total}</span></div>
               <div className="text-[6.5rem] sm:text-[9rem] wide:text-[clamp(7rem,22vh,13rem)] leading-none font-black tabular-nums">{v}</div>
               {!locked && (
                 <div className="flex items-center gap-5">
@@ -359,7 +355,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-white/10 flex-wrap sticky top-0 z-10 bg-[#07080f]">
               <div className="font-extrabold text-lg">{game.name}</div>
               <span className="pill pill-slate">{roundName(bm.round, R)}</span>
-              <span className="pill pill-orange">{bestOf > 1 ? `ชนะ ${need} ใน ${bestOf} ยก` : 'ยกเดียว'}</span>
+              <span className="pill pill-orange">{bestOf > 1 ? `${bestOf} ยก · นับคะแนนรวม` : 'ยกเดียว'}</span>
               <div className="ml-auto flex gap-2">
                 <button type="button" className="btn-light" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⛶ เต็มจอ</button>
                 <button type="button" className="btn-dark" onClick={() => setBoard(null)}>✕ ปิด</button>
@@ -369,7 +365,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
               <Side k="team_a" />
               <div className="wide:w-48 xl:w-56 shrink-0 flex wide:flex-col items-center justify-center gap-3 p-3 sm:p-4 bg-[#0b0c15] flex-wrap overflow-y-auto">
                 <div className="text-center">
-                  <div className="label">ชนะยก</div>
+                  <div className="label">คะแนนรวม</div>
                   <div className="text-5xl font-black tabular-nums">{tl.a} - {tl.b}</div>
                 </div>
                 <div className="flex wide:flex-col gap-2 flex-wrap justify-center">
@@ -387,8 +383,8 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                   </div>
                 ) : !locked && (
                   <div className="flex wide:flex-col gap-2 w-full">
-                    {!over && cs < bestOf - 1 && (
-                      <button type="button" className="btn-light w-full" disabled={!curDecided} onClick={() => setCurSet(cs + 1)}>จบยกนี้ ▶ ยกต่อไป</button>
+                    {cs < bestOf - 1 && (
+                      <button type="button" className="btn-light w-full" onClick={() => setCurSet(cs + 1)}>จบยกนี้ ▶ ยกต่อไป</button>
                     )}
                     <button type="button" className="btn-dark w-full" disabled={busy} onClick={() => finish(bm)}>🏁 จบเกม</button>
                   </div>
@@ -467,8 +463,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                     {m.team_a && m.team_b && !m.is_bye && !editing && (() => {
                       const st = setsOf(m)
                       const t = tally(m)
-                      const over = t.a >= need || t.b >= need
-                      const show = over || m.winner ? st.length : Math.min(bestOf, Math.max(st.length, t.played + 1))
+                      const show = bestOf
                       const idx = key2 === 'team_a' ? 0 : 1
                       return (
                         <div className="mt-1.5 space-y-1">
@@ -486,7 +481,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                             )
                           })}
                           </div>
-                          <div className="text-center text-xs font-extrabold text-slate-500">ชนะ {key2 === 'team_a' ? t.a : t.b} ยก</div>
+                          <div className="text-center text-xs font-extrabold text-slate-500">รวม {key2 === 'team_a' ? t.a : t.b} แต้ม</div>
                         </div>
                       )
                     })()}
@@ -555,7 +550,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : `นับแต้มแต่ละยกด้วย + / − ใต้ชื่อสี (${bestOf > 1 ? `ชนะ ${need} ใน ${bestOf} ยก` : 'ยกเดียว'}) แล้วกด "จบเกม" หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง · `}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
+            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : `นับแต้มแต่ละยกด้วย + / − ใต้ชื่อสี (${bestOf > 1 ? `${bestOf} ยก รวมคะแนนทุกยก ใครมากกว่าชนะ` : 'ยกเดียว'}) แล้วกด "จบเกม" หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง · `}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
           </p>
           </div>
           {/* โซนอันดับ: จอใหญ่อยู่ด้านขวา จอเล็กอยู่ใต้แผนผัง */}
