@@ -44,6 +44,10 @@ function EditableTable({ table, rows, reload, columns, defaults, noun = 'รา�
                   {c.type === 'bool' ? (
                     <input type="checkbox" className="w-5 h-5 accent-orange-500" checked={Boolean(r[c.key])} disabled={c.disabled}
                       onChange={(e) => patch(r, { [c.key]: e.target.checked })} />
+                  ) : c.type === 'select' ? (
+                    <select className="input w-full" value={r[c.key] ?? c.options[0][0]} onChange={(e) => patch(r, { [c.key]: e.target.value })}>
+                      {c.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
                   ) : c.type === 'color' ? (
                     <input type="color" className="w-12 h-9 rounded cursor-pointer" defaultValue={r[c.key]} onBlur={(e) => commit(r, c, e.target.value)} />
                   ) : (
@@ -430,7 +434,7 @@ export function CriteriaPage() {
               <div>
                 <H sub="การสุ่มจับคู่และบันทึกผลแต่ละเกมอยู่ที่เมนู กรอกคะแนน">เกมในส่วนนี้</H>
                 <EditableTable table="games" noun="เกม" rows={games.rows.filter((g) => g.section_id === current.id)} reload={games.reload}
-                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }]} />
+                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }, { key: 'format', label: 'รูปแบบ', type: 'select', options: [['bracket', 'แข่งแพ้คัดออก (แผนผัง)'], ['ranking', 'เล่นพร้อมกันทุกสี (กรอกอันดับ)']] }]} />
               </div>
             </>
           ) : (

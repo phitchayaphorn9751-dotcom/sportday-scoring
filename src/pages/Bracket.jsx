@@ -3,10 +3,8 @@ import { supabase, useRows, useRealtime, fail, notify, confirmBox, adjustBox } f
 import { TeamDot } from '../Team.jsx'
 import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
 
-/* ---------- แผนผังแข่ง: สุ่มจับคู่ / จับคู่เอง / กดเลือกผู้ชนะ ---------- */
-export function Bracket({ game, index = 0, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
-  const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState(false)
+/* ปรับคะแนนเอง (+/−) ของสีในเกมนี้ ผ่านป๊อปอัป (แอดมินเท่านั้น) */
+function useAdjust(game, canDraw) {
   const adjs = useRows('score_adjustments', 'created_at')
   useRealtime(['score_adjustments'], () => adjs.reload())
   const adjOf = (tid) => (canDraw ? adjs.rows.filter((a) => a.game_id === game.id && a.team_id === tid) : [])
@@ -24,6 +22,75 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     notify(`ปรับคะแนน ${t.name} ${r.points > 0 ? '+' : ''}${r.points} แล้ว`)
     adjs.reload()
   }
+  return { adjOf, adjust }
+}
+
+/* ---------- เกมเล่นพร้อมกันทุกสี: เลือกสีที่ได้อันดับ 1-4 ตรงๆ ---------- */
+function RankEntry({ game, index = 0, teams, results, reloadResults, userId, canDraw, disabled }) {
+  const { adjOf, adjust } = useAdjust(game, canDraw)
+  const mine = results.filter((r) => r.game_id === game.id)
+  const places = Math.min(4, teams.length)
+  const at = (n) => mine.find((r) => r.rank === n)?.team_id || ''
+  const done = teams.length > 0 && teams.every((t) => mine.some((r) => r.team_id === t.id))
+  const MED = ['🥇', '🥈', '🥉', '🏅']
+
+  const pick = async (n, teamId) => {
+    const old = at(n)
+    if (old === teamId) return
+    let q = await supabase.from('game_results').delete().eq('game_id', game.id).eq('rank', n)
+    if (fail(q.error)) return
+    if (teamId) {
+      q = await supabase.from('game_results').delete().eq('game_id', game.id).eq('team_id', teamId)
+      if (fail(q.error)) return
+      q = await supabase.from('game_results').insert({ game_id: game.id, team_id: teamId, rank: n, updated_by: userId })
+      if (fail(q.error)) return
+      notify(`${game.name}: ${teams.find((t) => t.id === teamId)?.name} ได้อันดับ ${n} แล้ว`)
+    } else notify(`ล้างอันดับ ${n} ของ ${game.name} แล้ว`)
+    reloadResults()
+  }
+  const clearAll = async () => {
+    if (!(await confirmBox(`ล้างอันดับทั้งหมดของ "${game.name}"?`, 'ล้าง'))) return
+    if (fail((await supabase.from('game_results').delete().eq('game_id', game.id)).error)) return
+    notify(`ล้างอันดับ ${game.name} แล้ว`); reloadResults()
+  }
+
+  return (
+    <div id={`game-${game.id}`} className="rounded-3xl border-2 border-slate-200 bg-white overflow-hidden shadow-sm scroll-mt-4">
+      <div className="flex items-center gap-3 flex-wrap bg-orange-50 border-b-2 border-orange-100 px-5 py-4">
+        <span className="w-9 h-9 shrink-0 rounded-full bg-orange-500 text-white font-extrabold grid place-items-center shadow-md shadow-orange-500/30">{index + 1}</span>
+        <div className="font-extrabold text-xl">{game.name}</div>
+        <span className={`pill ${done ? 'pill-green' : mine.length ? 'pill-orange' : 'pill-slate'}`}>{done ? '✓ จบแล้ว' : mine.length ? 'กำลังกรอก' : 'ยังไม่มีผล'}</span>
+        <span className="pill pill-slate">เล่นพร้อมกันทุกสี</span>
+        {mine.length > 0 && !disabled && <button className="btn-danger ml-auto" onClick={clearAll}>ล้าง</button>}
+      </div>
+      <div className="p-5 space-y-2.5">
+        <p className="text-sm text-slate-500">เลือกสีที่ได้แต่ละอันดับ (เลือกสีที่อยู่อันดับอื่นแล้วจะย้ายมาให้)</p>
+        {Array.from({ length: places }, (_, i) => i + 1).map((n) => {
+          const t = teams.find((x) => x.id === at(n))
+          return (
+            <div key={n} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${t ? '' : 'border border-dashed border-slate-200'}`}
+              style={t ? { background: `${t.color}38`, borderLeft: `5px solid ${t.color}` } : undefined}>
+              <span className="text-2xl w-9 text-center">{MED[n - 1]}</span>
+              <span className="font-bold w-14">อันดับ {n}</span>
+              <select className="input flex-1 min-w-0" value={at(n)} disabled={disabled} onChange={(e) => pick(n, e.target.value)}>
+                <option value="">— ยังไม่เลือก —</option>
+                {teams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+              {t && adjOf(t.id).length > 0 && (() => { const sum = adjOf(t.id).reduce((a, x) => a + Number(x.points), 0); return <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span> })()}
+              {t && canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* ---------- แผนผังแข่ง: สุ่มจับคู่ / จับคู่เอง / กดเลือกผู้ชนะ ---------- */
+export function Bracket({ game, index = 0, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
+  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const { adjOf, adjust } = useAdjust(game, canDraw)
   const ms = useMemo(() => matches.filter((m) => m.game_id === game.id).sort((a, b) => a.round - b.round || a.slot - b.slot), [matches, game.id])
   const R = ms.length ? Math.max(...ms.map((m) => m.round)) : 0
   const teamOf = (id) => teams.find((t) => t.id === id)
@@ -301,8 +368,10 @@ export function GameRanks({ games, teams, results, reload, userId, disabled, can
           )
         })}
       </div>
-      <Bracket key={g.id} game={g} index={index} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
-        userId={userId} canDraw={canDraw} disabled={disabled} />
+      {g.format === 'ranking' ? (
+        <RankEntry key={g.id} game={g} index={index} teams={teams} results={results} reloadResults={reload} userId={userId} canDraw={canDraw} disabled={disabled} />
+      ) : <Bracket key={g.id} game={g} index={index} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
+        userId={userId} canDraw={canDraw} disabled={disabled} />}
     </div>
   )
 }
