@@ -153,79 +153,6 @@ function RankEntry({ game, index = 0, teams, results, reloadResults, userId, can
   )
 }
 
-/* ---------- เกมนับแต้ม: กรอกแต้มของแต่ละสี ใครมากสุดชนะ (เสมอ = อันดับเดียวกัน) ---------- */
-function ScoreEntry({ game, index = 0, teams, results, reloadResults, userId, canDraw, disabled }) {
-  const { adjOf, adjust } = useAdjust(game, canDraw)
-  const gs = useRows('game_scores', 'team_id')
-  useRealtime(['game_scores'], () => gs.reload())
-  const mine = gs.rows.filter((r) => r.game_id === game.id)
-  const scoreOf = (tid) => mine.find((r) => r.team_id === tid)?.score
-  const done = teams.length > 0 && teams.every((t) => scoreOf(t.id) != null)
-  const MED = ['🥇', '🥈', '🥉', '🏅']
-  const rankOf = (t) => 1 + teams.filter((o) => scoreOf(o.id) != null && Number(scoreOf(o.id)) > Number(scoreOf(t.id))).length
-
-  // ครบทุกสี → เขียนอันดับลงผลเกม · ไม่ครบ = ยังไม่นับ
-  const sync = async () => {
-    const { data, error } = await supabase.from('game_scores').select('*').eq('game_id', game.id)
-    if (fail(error)) return
-    const sc = new Map(data.map((r) => [r.team_id, Number(r.score)]))
-    if (!teams.length || !teams.every((t) => sc.has(t.id))) { fail((await supabase.from('game_results').delete().eq('game_id', game.id)).error); return }
-    const rows = teams.map((t) => ({ game_id: game.id, team_id: t.id, rank: 1 + teams.filter((o) => sc.get(o.id) > sc.get(t.id)).length, updated_by: userId }))
-    fail((await supabase.from('game_results').upsert(rows)).error)
-  }
-  const save = async (t, raw) => {
-    const cur = scoreOf(t.id)
-    if (raw === '' ) {
-      if (cur == null) return
-      if (fail((await supabase.from('game_scores').delete().eq('game_id', game.id).eq('team_id', t.id)).error)) return
-      notify(`ล้างแต้ม ${t.name} ใน ${game.name} แล้ว`)
-    } else {
-      const v = Number(raw)
-      if (!Number.isFinite(v) || v === Number(cur)) return
-      if (fail((await supabase.from('game_scores').upsert({ game_id: game.id, team_id: t.id, score: v, updated_by: userId })).error)) return
-      notify(`บันทึกแต้ม ${t.name} ใน ${game.name} = ${v} แล้ว`)
-    }
-    await sync(); gs.reload(); reloadResults()
-  }
-  const clearAll = async () => {
-    if (!(await confirmBox(`ล้างแต้มทั้งหมดของ "${game.name}"?`, 'ล้าง'))) return
-    if (fail((await supabase.from('game_results').delete().eq('game_id', game.id)).error)) return
-    if (fail((await supabase.from('game_scores').delete().eq('game_id', game.id)).error)) return
-    notify(`ล้างแต้ม ${game.name} แล้ว`); gs.reload(); reloadResults()
-  }
-
-  return (
-    <div id={`game-${game.id}`} className="rounded-3xl border-2 border-slate-200 bg-white overflow-hidden shadow-sm scroll-mt-4">
-      <div className="flex items-center gap-3 flex-wrap bg-orange-50 border-b-2 border-orange-100 px-5 py-4">
-        <span className="w-9 h-9 shrink-0 rounded-full bg-orange-500 text-white font-extrabold grid place-items-center shadow-md shadow-orange-500/30">{index + 1}</span>
-        <div className="font-extrabold text-xl">{game.name}</div>
-        <span className={`pill ${done ? 'pill-green' : mine.length ? 'pill-orange' : 'pill-slate'}`}>{done ? '✓ จบแล้ว' : mine.length ? `กรอกแล้ว ${mine.length}/${teams.length} สี` : 'ยังไม่มีผล'}</span>
-        <span className="pill pill-slate">นับแต้ม · มากสุดชนะ</span>
-        {mine.length > 0 && !disabled && <button className="btn-danger ml-auto" onClick={clearAll}>ล้าง</button>}
-      </div>
-      <div className="p-5 space-y-2.5">
-        <p className="text-sm text-slate-500">กรอกแต้มของแต่ละสี อันดับคิดจากแต้มมากไปน้อย (แต้มเท่ากันได้อันดับเดียวกัน) · นับเข้าคะแนนเมื่อกรอกครบทุกสี</p>
-        {teams.map((t) => {
-          const has = scoreOf(t.id) != null
-          const r = has ? rankOf(t) : null
-          const sum = adjOf(t.id).reduce((a, x) => a + Number(x.points), 0)
-          return (
-            <div key={t.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 flex-wrap" style={{ background: `${t.color}38`, borderLeft: `5px solid ${t.color}` }}>
-              <span className="text-2xl w-9 text-center">{r ? MED[Math.min(r, 4) - 1] : '·'}</span>
-              <span className="font-bold flex-1 min-w-24 flex items-center gap-2"><TeamDot team={t} />{t.name}</span>
-              <input key={String(scoreOf(t.id))} type="number" step="any" className="input w-32" placeholder="แต้ม" defaultValue={scoreOf(t.id) ?? ''} disabled={disabled}
-                onBlur={(e) => save(t, e.target.value)} />
-              {r && <span className="pill pill-slate">อันดับ {r}</span>}
-              {sum !== 0 && <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span>}
-              {canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
 /* ---------- แผนผังแข่ง: สุ่มจับคู่ / จับคู่เอง / กดเลือกผู้ชนะ ---------- */
 export function Bracket({ game, index = 0, teams, matches, reloadMatches, reloadResults, userId, canDraw, disabled }) {
   const [busy, setBusy] = useState(false)
@@ -252,9 +179,14 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
 
   // บันทึกเฉพาะแถวที่เปลี่ยน + ซิงค์อันดับ
   const persist = async (next) => {
+    // คู่ที่ทีมเปลี่ยนไป → แต้มเดิมใช้ไม่ได้แล้ว
+    next.forEach((n) => {
+      const o = ms.find((x) => x.id === n.id)
+      if (o && (o.team_a !== n.team_a || o.team_b !== n.team_b)) { n.score_a = null; n.score_b = null }
+    })
     const changed = next.filter((n) => {
       const o = ms.find((x) => x.id === n.id)
-      return !o || o.winner !== n.winner || o.team_a !== n.team_a || o.team_b !== n.team_b
+      return !o || o.winner !== n.winner || o.team_a !== n.team_a || o.team_b !== n.team_b || (o.score_a ?? null) !== (n.score_a ?? null) || (o.score_b ?? null) !== (n.score_b ?? null)
     })
     if (changed.length && fail((await supabase.from('matches').upsert(changed)).error)) return false
     return syncRanks(next)
@@ -298,6 +230,24 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     if (disabled || busy || m.is_bye || !m.team_a || !m.team_b) return
     const cancel = m.winner === teamId
     run(() => persist(applyWinner(ms, m.id, cancel ? null : teamId)), cancel ? 'ยกเลิกผลคู่นี้แล้ว' : `${teamOf(teamId)?.name} ชนะ`)
+  }
+
+  // นับแต้มของคู่: กรอกแต้มทั้งสองฝั่ง → ฝั่งที่แต้มมากกว่าชนะและขึ้นรอบถัดไปอัตโนมัติ (เสมอ = ยังไม่มีผู้ชนะ)
+  const setScore = (m, key, raw) => {
+    if (disabled || busy || m.is_bye || !m.team_a || !m.team_b) return
+    const field = key === 'team_a' ? 'score_a' : 'score_b'
+    const v = raw === '' ? null : Number(raw)
+    if (v !== null && !Number.isFinite(v)) return
+    if ((m[field] ?? null) === v) return
+    let next = ms.map((x) => (x.id === m.id ? { ...x, [field]: v } : { ...x }))
+    const cur = next.find((x) => x.id === m.id)
+    const a = cur.score_a, b = cur.score_b
+    let msg = `บันทึกแต้ม ${game.name} แล้ว`
+    if (a != null && b != null) {
+      if (a === b) { next = applyWinner(next, m.id, null); msg = `${teamOf(m.team_a)?.name} ${a} - ${b} ${teamOf(m.team_b)?.name} เสมอกัน ยังไม่มีผู้ชนะ (แข่งต่อ หรือกดเลือกผู้ชนะเอง)` }
+      else { const w = a > b ? m.team_a : m.team_b; next = applyWinner(next, m.id, w); msg = `${teamOf(m.team_a)?.name} ${a} - ${b} ${teamOf(m.team_b)?.name} · ${teamOf(w)?.name} ชนะ` }
+    } else if (m.winner) next = applyWinner(next, m.id, null)
+    run(() => persist(next), msg)
   }
 
   // สีตัวอักษรบนพื้นสีทีม (เข้ม/ขาว ตามความสว่าง)
@@ -395,14 +345,19 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                   const style = t && solid
                     ? { background: t.color, borderColor: t.color, color: ink(t.color), boxShadow: `0 6px 16px ${tint(t.color, 0.4)}` }
                     : undefined
-                  return (
+                  const sc = key2 === 'team_a' ? m.score_a : m.score_b
+                  return (<>
                     <button type="button" disabled={!can || busy} onClick={() => tid && pick(m, tid)} style={style}
                       className={`relative w-full flex items-center justify-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-bold transition ${
                         t ? (solid ? '' : `bg-[#0b0c15] border-slate-200 ${lost ? 'text-slate-400 opacity-70' : 'text-slate-600'} ${can ? 'hover:border-slate-300' : ''}`) : 'border-dashed border-slate-200 text-slate-300 bg-white'}`}>
                       {solid && <Badge n={rankNo(tid)} />}
                       {t ? <>{!solid && <TeamDot team={t} size={8} />}<span className="truncate">{t.name}</span>{won && <span>✓</span>}</> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
                     </button>
-                  )
+                    {can && !editing && (
+                      <input key={String(sc)} type="number" step="any" disabled={busy} placeholder="แต้ม" defaultValue={sc ?? ''}
+                        className="input !py-1 !px-2 text-center text-xs w-20 mx-auto mt-1 block" onBlur={(e) => setScore(m, key2, e.target.value)} />
+                    )}
+                  </>)
                 }
                 const Cell = ({ span, children }) => (
                   <div style={{ gridColumn: `span ${span}` }} className="flex justify-center px-1.5"><div className="w-full max-w-40">{children}</div></div>
@@ -451,7 +406,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : 'กดที่ชื่อสีของผู้ชนะในแต่ละคู่ (กดซ้ำเพื่อยกเลิก) · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
+            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : 'กดที่ชื่อสีของผู้ชนะในแต่ละคู่ (กดซ้ำเพื่อยกเลิก) หรือกรอกแต้มใต้ชื่อสี ฝั่งที่แต้มมากกว่าชนะอัตโนมัติ · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
           </p>
           </div>
           {/* โซนอันดับ: จอใหญ่อยู่ด้านขวา จอเล็กอยู่ใต้แผนผัง */}
@@ -508,9 +463,7 @@ export function GameRanks({ games, teams, results, reload, userId, disabled, can
           )
         })}
       </div>
-      {g.format === 'points' ? (
-        <ScoreEntry key={g.id} game={g} index={index} teams={teams} results={results} reloadResults={reload} userId={userId} canDraw={canDraw} disabled={disabled} />
-      ) : g.format === 'ranking' ? (
+      {g.format === 'ranking' ? (
         <RankEntry key={g.id} game={g} index={index} teams={teams} results={results} reloadResults={reload} userId={userId} canDraw={canDraw} disabled={disabled} />
       ) : <Bracket key={g.id} game={g} index={index} teams={teams} matches={matches.rows} reloadMatches={matches.reload} reloadResults={reload}
         userId={userId} canDraw={canDraw} disabled={disabled} />}
