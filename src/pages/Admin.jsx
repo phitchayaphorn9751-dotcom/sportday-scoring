@@ -4,7 +4,6 @@ import { computeStandings, bonusWinners, fmt } from '../lib/scoring'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
 import McSummary from './MC.jsx'
-import { roundName, matchTotals } from '../lib/bracket.js'
 
 /* ---------- ตารางแก้ไขได้ในตัว (เพิ่ม/แก้/ลบ + แจ้งเตือนทุกครั้ง) ---------- */
 function EditableTable({ table, rows, reload, columns, defaults, noun = 'รายการ', empty = 'ยังไม่มีข้อมูล' }) {
@@ -71,70 +70,6 @@ function EditableTable({ table, rows, reload, columns, defaults, noun = 'รา�
 const H = ({ children, sub }) => (
   <div className="mb-4"><h2 className="text-xl font-extrabold">{children}</h2>{sub && <p className="text-sm text-slate-500 mt-0.5">{sub}</p>}</div>
 )
-
-/* แต้มแต่ละเกม แต่ละยก (แสดงตลอด ไม่ซ่อน) */
-function GameScores({ sections, games, matches, teams, results }) {
-  const teamOf = (id) => teams.find((t) => t.id === id)
-  const list = games.filter((g) => sections.some((x) => x.id === g.section_id && x.kind === 'rank'))
-  if (!list.length) return null
-  const Team = ({ id, win }) => {
-    const t = teamOf(id)
-    return t ? <span className={`inline-flex items-center gap-1.5 ${win ? 'font-extrabold' : 'text-slate-500'}`}><TeamDot team={t} size={10} />{t.name}{win && ' ✓'}</span> : <span className="text-slate-300">รอผล</span>
-  }
-  return (
-    <div>
-      <H sub="แต้มของแต่ละคู่ แต่ละยก และคะแนนรวม อัปเดตสด">แต้มแต่ละเกม</H>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {list.map((g) => {
-          const ms = matches.filter((m) => m.game_id === g.id && !m.is_bye).sort((a, b) => b.round - a.round || a.slot - b.slot)
-          const R = Math.max(0, ...matches.filter((m) => m.game_id === g.id).map((m) => m.round))
-          const ranked = results.filter((r) => r.game_id === g.id).sort((a, b) => a.rank - b.rank)
-          return (
-            <div key={g.id} className="card p-5">
-              <div className="font-extrabold text-lg mb-3">{g.name}</div>
-              {g.format === 'ranking' ? (
-                ranked.length ? (
-                  <div className="space-y-1.5 text-sm">
-                    {ranked.map((r) => (
-                      <div key={r.team_id} className="flex items-center gap-2">
-                        <span className="w-6 text-center font-bold">{r.rank}</span><Team id={r.team_id} win={r.rank === 1} />
-                        {r.points != null && <span className="ml-auto tabular-nums font-extrabold">เฉลี่ย {fmt(Number(r.points))}</span>}
-                      </div>
-                    ))}
-                  </div>
-                ) : <p className="text-sm text-slate-400">ยังไม่มีผล</p>
-              ) : ms.length ? (
-                <div className="space-y-3">
-                  {ms.map((m) => {
-                    const [ta, tb] = matchTotals(m)
-                    const st = m.sets || []
-                    return (
-                      <div key={m.id} className="rounded-2xl border border-slate-200 p-3">
-                        <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">{roundName(m.round, R)}</div>
-                        <div className="flex items-center gap-2 flex-wrap text-sm">
-                          <Team id={m.team_a} win={m.winner && m.winner === m.team_a} />
-                          <span className="font-black tabular-nums text-lg mx-1">{ta} - {tb}</span>
-                          <Team id={m.team_b} win={m.winner && m.winner === m.team_b} />
-                        </div>
-                        {st.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {st.map((x, i) => (
-                              <span key={i} className="rounded-full border border-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-500">ยก {i + 1}: <span className="text-slate-800 tabular-nums">{x[0]} - {x[1]}</span></span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : <p className="text-sm text-slate-400">ยังไม่มีผลการแข่ง</p>}
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
 
 /* ====================================================================
    1) DASHBOARD
@@ -226,7 +161,7 @@ export function Dashboard() {
 
       {view === 'mc' ? (
         <McSummary standings={standings} teams={teams.rows} sections={sections.rows} games={games.rows} results={results.rows}
-          settings={s} bonusValues={bonusVals.rows} adjustments={adjRows.rows} progressOf={progressOf} show={show} onReveal={() => setShow(true)} />
+          settings={s} bonusValues={bonusVals.rows} adjustments={adjRows.rows} matches={matches.rows} progressOf={progressOf} show={show} onReveal={() => setShow(true)} />
       ) : (
       <>
       {/* แท่งอันดับ — ซ่อนไว้จนกว่าจะกดปุ่ม */}
@@ -255,9 +190,6 @@ export function Dashboard() {
           </div>
         )}
       </div>
-
-      {/* แต้มแต่ละเกม/แต่ละยก — อยู่ใต้โซนอันดับ และแสดงตลอด (ไม่ซ่อน) */}
-      <GameScores sections={sections.rows} games={games.rows} matches={matches.rows} teams={teams.rows} results={results.rows} />
 
       {/* คะแนนแยกตามส่วน — realtime */}
       <div className="card overflow-x-auto">

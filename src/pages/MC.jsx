@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { fmt, bonusWinners, isMultiRound } from '../lib/scoring'
+import { roundName, matchTotals } from '../lib/bracket.js'
 import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { notify } from '../lib/supabase'
 
@@ -18,7 +19,71 @@ function placed(items, key) {
 const names = (list) => list.map((t) => t.name).join(' และ ')
 
 /** สรุปหน้าเดียวสำหรับพิธีกร: ใครชนะ ชนะอะไร ได้คะแนนเท่าไหร่ + สคริปต์พร้อมอ่าน */
-export default function McSummary({ standings, teams, sections, games, results, settings, bonusValues = [], adjustments = [], progressOf, show, onReveal }) {
+/* แต้มแต่ละเกม แต่ละคู่ แต่ละยก — อยู่ในสรุปสำหรับพิธีกร */
+export function GameScores({ sections, games, matches, teams, results }) {
+  const teamOf = (id) => teams.find((t) => t.id === id)
+  const list = games.filter((g) => sections.some((x) => x.id === g.section_id && x.kind === 'rank'))
+  if (!list.length) return null
+  const Team = ({ id, win }) => {
+    const t = teamOf(id)
+    return t ? <span className={`inline-flex items-center gap-1.5 ${win ? 'font-extrabold' : 'text-slate-500'}`}><TeamDot team={t} size={10} />{t.name}{win && ' ✓'}</span> : <span className="text-slate-300">รอผล</span>
+  }
+  return (
+    <div>
+      <div className="label mb-2">แต้มแต่ละเกม (แต่ละคู่ แต่ละยก และคะแนนรวม)</div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {list.map((g) => {
+          const ms = matches.filter((m) => m.game_id === g.id && !m.is_bye).sort((a, b) => b.round - a.round || a.slot - b.slot)
+          const R = Math.max(0, ...matches.filter((m) => m.game_id === g.id).map((m) => m.round))
+          const ranked = results.filter((r) => r.game_id === g.id).sort((a, b) => a.rank - b.rank)
+          return (
+            <div key={g.id} className="card p-5">
+              <div className="font-extrabold text-lg mb-3">{g.name}</div>
+              {g.format === 'ranking' ? (
+                ranked.length ? (
+                  <div className="space-y-1.5 text-sm">
+                    {ranked.map((r) => (
+                      <div key={r.team_id} className="flex items-center gap-2">
+                        <span className="w-6 text-center font-bold">{r.rank}</span><Team id={r.team_id} win={r.rank === 1} />
+                        {r.points != null && <span className="ml-auto tabular-nums font-extrabold">เฉลี่ย {fmt(Number(r.points))}</span>}
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="text-sm text-slate-400">ยังไม่มีผล</p>
+              ) : ms.length ? (
+                <div className="space-y-3">
+                  {ms.map((m) => {
+                    const [ta, tb] = matchTotals(m)
+                    const st = m.sets || []
+                    return (
+                      <div key={m.id} className="rounded-2xl border border-slate-200 p-3">
+                        <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">{roundName(m.round, R)}</div>
+                        <div className="flex items-center gap-2 flex-wrap text-sm">
+                          <Team id={m.team_a} win={m.winner && m.winner === m.team_a} />
+                          <span className="font-black tabular-nums text-lg mx-1">{ta} - {tb}</span>
+                          <Team id={m.team_b} win={m.winner && m.winner === m.team_b} />
+                        </div>
+                        {st.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {st.map((x, i) => (
+                              <span key={i} className="rounded-full border border-slate-200 px-2.5 py-0.5 text-xs font-bold text-slate-500">ยก {i + 1}: <span className="text-slate-800 tabular-nums">{x[0]} - {x[1]}</span></span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : <p className="text-sm text-slate-400">ยังไม่มีผลการแข่ง</p>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export default function McSummary({ standings, teams, sections, games, results, settings, bonusValues = [], adjustments = [], matches = [], progressOf, show, onReveal }) {
   const [open, setOpen] = useState(null) // ทีมที่กางรายละเอียดอยู่
   if (!show) {
     return (
@@ -276,6 +341,8 @@ export default function McSummary({ standings, teams, sections, games, results, 
           ))}
         </div>
       </div>
+
+      <GameScores sections={sections} games={games} matches={matches} teams={teams} results={results} />
 
       {/* สคริปต์ */}
       <div className="card p-5">
