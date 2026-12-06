@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase, useRows, useRealtime, fail, notify, confirmBox, adjustBox } from '../lib/supabase'
 import { TeamDot } from '../Team.jsx'
 import { buildBracket, emptyBracket, fillRandom, placeTeam, applyWinner, ranksFrom, roundName } from '../lib/bracket.js'
@@ -267,6 +267,21 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     run(() => persist(applyWinner(ms, m.id, null)), 'เปิดคู่นี้เพื่อแก้ไขแล้ว')
   }
 
+  // ---------- กระดานคะแนนเต็มจอ (เปิดจากปุ่มใต้แต่ละคู่) ----------
+  const [board, setBoard] = useState(null)
+  const [curSet, setCurSet] = useState(0)
+  const shownSets = (m) => {
+    const st = setsOf(m), t = tally(m)
+    return t.a >= need || t.b >= need || m.winner ? Math.max(1, st.length) : Math.min(bestOf, Math.max(st.length, t.played + 1))
+  }
+  const openBoard = (m) => { setCurSet(shownSets(m) - 1); setBoard(m.id) }
+  useEffect(() => {
+    if (!board) return
+    const onKey = (e) => e.key === 'Escape' && setBoard(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [board])
+
   // สีตัวอักษรบนพื้นสีทีม (เข้ม/ขาว ตามความสว่าง)
   const ink = (hex) => {
     const h = String(hex || '').replace('#', '')
@@ -304,6 +319,86 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
 
   return (
     <div id={`game-${game.id}`} className="rounded-3xl border-2 border-slate-200 bg-white overflow-hidden shadow-sm scroll-mt-4">
+      {(() => {
+        const bm = board && ms.find((x) => x.id === board)
+        if (!bm || !bm.team_a || !bm.team_b) return null
+        const st = setsOf(bm), tl = tally(bm), shown = shownSets(bm)
+        const over = tl.a >= need || tl.b >= need
+        const cs = Math.min(curSet, shown - 1)
+        const locked = Boolean(bm.winner) || disabled
+        const winner = teamOf(bm.winner)
+        const curDecided = st[cs] && st[cs][0] !== st[cs][1]
+        const Side = ({ k }) => {
+          const t = teamOf(bm[k])
+          const idx = k === 'team_a' ? 0 : 1
+          const v = st[cs]?.[idx] ?? 0
+          const wins = idx === 0 ? tl.a : tl.b
+          const isW = bm.winner && bm.winner === bm[k]
+          return (
+            <div className={`flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 relative transition ${bm.winner && !isW ? 'opacity-45' : ''}`}
+              style={{ background: t?.color || '#334155', color: ink(t?.color) }}>
+              {isW && <div className="absolute top-4 text-4xl">🏆</div>}
+              <div className="text-3xl sm:text-5xl font-black text-center break-words max-w-full">{t?.name}</div>
+              <div className="flex gap-2">
+                {Array.from({ length: need }, (_, i) => (
+                  <span key={i} className="w-5 h-5 rounded-full border-2" style={{ borderColor: 'currentColor', background: i < wins ? 'currentColor' : 'transparent' }} />
+                ))}
+              </div>
+              <div className="text-[9rem] sm:text-[13rem] leading-none font-black tabular-nums">{v}</div>
+              {!locked && (
+                <div className="flex items-center gap-5">
+                  <button type="button" className="w-20 h-20 rounded-full bg-black/25 hover:bg-black/35 text-5xl font-black leading-none" onClick={() => bump(bm, k, cs, -1)}>−</button>
+                  <button type="button" className="w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-black/35 hover:bg-black/45 text-7xl font-black leading-none shadow-xl" onClick={() => bump(bm, k, cs, 1)}>+</button>
+                </div>
+              )}
+            </div>
+          )
+        }
+        return (
+          <div className="fixed inset-0 z-[60] flex flex-col bg-[#07080f] text-white">
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 flex-wrap">
+              <div className="font-extrabold text-lg">{game.name}</div>
+              <span className="pill pill-slate">{roundName(bm.round, R)}</span>
+              <span className="pill pill-orange">{bestOf > 1 ? `ชนะ ${need} ใน ${bestOf} ยก` : 'ยกเดียว'}</span>
+              <div className="ml-auto flex gap-2">
+                <button type="button" className="btn-light" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⛶ เต็มจอ</button>
+                <button type="button" className="btn-dark" onClick={() => setBoard(null)}>✕ ปิด</button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+              <Side k="team_a" />
+              <div className="lg:w-56 shrink-0 flex lg:flex-col items-center justify-center gap-3 p-4 bg-[#0b0c15] flex-wrap">
+                <div className="text-center">
+                  <div className="label">ชนะยก</div>
+                  <div className="text-5xl font-black tabular-nums">{tl.a} - {tl.b}</div>
+                </div>
+                <div className="flex lg:flex-col gap-2 flex-wrap justify-center">
+                  {Array.from({ length: shown }, (_, i) => (
+                    <button key={i} type="button" onClick={() => setCurSet(i)}
+                      className={`rounded-xl px-3 py-2 text-sm font-extrabold border-2 ${i === cs ? 'border-purple-400 bg-purple-500/20' : 'border-white/10 bg-white/5'}`}>
+                      ยก {i + 1}<span className="ml-2 tabular-nums text-slate-300">{st[i]?.[0] ?? 0} - {st[i]?.[1] ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
+                {winner ? (
+                  <div className="text-center">
+                    <div className="text-xl font-black">🏆 {winner.name} ชนะ</div>
+                    {!disabled && <button type="button" className="btn-light mt-2" onClick={() => { reopen(bm) }}>แก้ไขผล</button>}
+                  </div>
+                ) : !locked && (
+                  <div className="flex lg:flex-col gap-2 w-full">
+                    {!over && cs < bestOf - 1 && (
+                      <button type="button" className="btn-light w-full" disabled={!curDecided} onClick={() => setCurSet(cs + 1)}>จบยกนี้ ▶ ยกต่อไป</button>
+                    )}
+                    <button type="button" className="btn-dark w-full" disabled={busy} onClick={() => finish(bm)}>🏁 จบเกม</button>
+                  </div>
+                )}
+              </div>
+              <Side k="team_b" />
+            </div>
+          </div>
+        )
+      })()}
       <div className="flex items-center gap-3 flex-wrap bg-orange-50 border-b-2 border-orange-100 px-5 py-4">
         <span className="w-9 h-9 shrink-0 rounded-full bg-orange-500 text-white font-extrabold grid place-items-center shadow-md shadow-orange-500/30">{index + 1}</span>
         <div className="font-extrabold text-xl">{game.name}</div>
@@ -437,9 +532,14 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                             <div className="grid mt-2" style={grid}>
                               {level.map((m) => (
                                 <Cell key={m.id} span={span * 2}>
-                                  {m.is_bye || !m.team_a || !m.team_b ? null : m.winner
-                                    ? <button type="button" className="btn-light w-full text-xs" disabled={busy} onClick={() => reopen(m)}>✓ จบเกมแล้ว · แก้ไข</button>
-                                    : <button type="button" className="btn-dark w-full text-xs" disabled={busy} onClick={() => finish(m)}>🏁 จบเกม</button>}
+                                  {m.is_bye || !m.team_a || !m.team_b ? null : (
+                                    <div className="space-y-1.5">
+                                      <button type="button" className="btn-light w-full text-xs" onClick={() => openBoard(m)}>📺 กระดานคะแนน</button>
+                                      {m.winner
+                                        ? <button type="button" className="btn-light w-full text-xs" disabled={busy} onClick={() => reopen(m)}>✓ จบเกมแล้ว · แก้ไข</button>
+                                        : <button type="button" className="btn-dark w-full text-xs" disabled={busy} onClick={() => finish(m)}>🏁 จบเกม</button>}
+                                    </div>
+                                  )}
                                 </Cell>
                               ))}
                             </div>
