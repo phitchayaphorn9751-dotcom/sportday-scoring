@@ -474,7 +474,7 @@ export function TeamsPage() {
 }
 
 /* ====================================================================
-   4) SETTING — ทั่วไป / ผู้ใช้และสิทธิ์ / ประวัติการแก้ไข
+   4) SETTING — ทั่วไป / ผู้ใช้และสิทธิ์ / รีเซ็ตคะแนน
    ==================================================================== */
 function General() {
   const s = useRows('settings', 'id')
@@ -595,73 +595,6 @@ function Users({ me }) {
   )
 }
 
-const ACTION = { INSERT: ['ให้คะแนน', 'pill-green'], UPDATE: ['แก้ไข', 'pill-orange'], DELETE: ['ลบ', 'pill-slate'] }
-const ENTITY = { adjust: 'ปรับคะแนน', score: 'คะแนน', game: 'ผลกีฬา', settings: 'ตั้งค่า' }
-
-function Audit() {
-  const people = useRows('profiles', 'created_at')
-  const [who, setWho] = useState('')
-  const [rows, setRows] = useState(null)
-  const load = async () => {
-    let q = supabase.from('audit_log').select('*').order('created_at', { ascending: false }).limit(300)
-    if (who) q = q.eq('actor_id', who)
-    const { data, error } = await q
-    if (fail(error)) return
-    setRows(data || [])
-  }
-  useEffect(() => { load() }, [who])
-  useRealtime(['audit_log'], load)
-  const name = (id) => { const p = people.rows.find((x) => x.id === id); return p ? (p.display_name || p.email) : '(ผู้ใช้ที่ถูกลบ)' }
-  const clear = async (days) => {
-    const msg = days ? `ลบประวัติที่เก่ากว่า ${days} วัน?` : 'ลบประวัติการแก้ไขทั้งหมด? (กู้คืนไม่ได้)'
-    if (!(await confirmBox(msg, 'ลบประวัติ'))) return
-    let q = supabase.from('audit_log').delete()
-    q = days ? q.lt('created_at', new Date(Date.now() - days * 864e5).toISOString()) : q.gte('id', 0)
-    const { error } = await q
-    if (fail(error)) return
-    notify(days ? `ลบประวัติที่เก่ากว่า ${days} วันแล้ว` : 'ลบประวัติทั้งหมดแล้ว')
-    load()
-  }
-  return (
-    <div className="space-y-4">
-      <div className="flex gap-3 items-center flex-wrap">
-        <select className="input" value={who} onChange={(e) => setWho(e.target.value)}>
-          <option value="">ทุกคน</option>
-          {people.rows.filter((p) => p.role !== 'pending').map((p) => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
-        </select>
-        <button className="btn-light" onClick={load}><Icon name="refresh" size={16} /> รีเฟรช</button>
-        <button className="btn-danger" onClick={() => clear(7)}>ลบที่เก่ากว่า 7 วัน</button>
-        <button className="btn-danger" onClick={() => clear(0)}>ลบทั้งหมด</button>
-        <span className="text-sm text-slate-500 ml-auto">แสดงล่าสุด {rows?.length ?? 0} รายการ</span>
-      </div>
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className="text-left border-b border-slate-200">
-            <th className="label p-4">เวลา</th><th className="label p-4">ผู้ทำ</th><th className="label p-4">การกระทำ</th>
-            <th className="label p-4">สี</th><th className="label p-4">รายการ</th><th className="label p-4">ก่อน → หลัง</th>
-          </tr></thead>
-          <tbody>
-            {(rows || []).map((r) => {
-              const [al, ac] = ACTION[r.action] || [r.action, 'pill-slate']
-              return (
-                <tr key={r.id} className="border-b border-slate-100 last:border-0">
-                  <td className="p-4 whitespace-nowrap text-slate-500">{new Date(r.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'medium' })}</td>
-                  <td className="p-4 font-semibold">{r.actor_id ? name(r.actor_id) : 'ระบบ'}</td>
-                  <td className="p-4"><span className={`pill ${ac}`}>{al}</span> <span className="text-xs text-slate-400">{ENTITY[r.entity]}</span></td>
-                  <td className="p-4">{r.team_name || '–'}</td>
-                  <td className="p-4">{r.label || '–'}</td>
-                  <td className="p-4 whitespace-nowrap">{r.old_value ?? '–'} <span className="text-slate-400">→</span> <b>{r.new_value ?? '–'}</b></td>
-                </tr>
-              )
-            })}
-            {rows && !rows.length && <tr><td colSpan={6} className="p-8 text-center text-slate-400">ยังไม่มีประวัติ</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
 /* ---------- รีเซ็ตคะแนนรายส่วน / รายเกม / รายสี / รายกรรมการ ---------- */
 function ResetPage() {
   const sections = useRows('sections', 'sort_order')
@@ -745,7 +678,7 @@ function ResetPage() {
 }
 
 export function SettingsPage({ sub, me }) {
-  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['reset', 'รีเซ็ตคะแนน'], ['audit', 'ประวัติการแก้ไข']]
+  const tabs = [['general', 'ทั่วไป'], ['teams', 'ทีม / สี'], ['users', 'ผู้ใช้และสิทธิ์'], ['reset', 'รีเซ็ตคะแนน']]
   const active = tabs.some((t) => t[0] === sub) ? sub : 'general'
   const [pending, setPending] = useState(0)
   useEffect(() => { supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending').then(({ count }) => setPending(count || 0)) }, [active])
@@ -762,7 +695,6 @@ export function SettingsPage({ sub, me }) {
       {active === 'teams' && <TeamsPage />}
       {active === 'users' && <Users me={me} />}
       {active === 'reset' && <ResetPage />}
-      {active === 'audit' && <Audit />}
     </div>
   )
 }
