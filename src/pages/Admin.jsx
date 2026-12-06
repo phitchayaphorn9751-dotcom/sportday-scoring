@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, useRows, useRealtime, fail, notify, confirmBox } from '../lib/supabase'
-import { computeStandings, bonusWinners, fmt } from '../lib/scoring'
+import { computeStandings, bonusWinners, fmt, isMultiRound } from '../lib/scoring'
 import Icon from '../Icon.jsx'
 import { TeamDot } from '../Team.jsx'
 import McSummary from './MC.jsx'
@@ -141,6 +141,13 @@ export function Dashboard() {
   const weightSum = sections.rows.filter((x) => x.kind !== 'bonus').reduce((a, x) => a + Number(x.weight), 0)
   const scoredSections = sections.rows.filter((x) => x.kind !== 'bonus')
   const bonusSections = sections.rows.filter((x) => x.kind === 'bonus')
+  // คอลัมน์คะแนนแต่ละเกมในส่วนกีฬา (คะแนนดิบตามอันดับ ก่อนคูณสัดส่วน)
+  const gameCols = sections.rows.filter((x) => x.kind === 'rank').flatMap((sec) => games.rows.filter((g) => g.section_id === sec.id).map((g) => ({ g, sec })))
+  const gamePts = (g, sec, teamId) => {
+    const res = results.rows.find((r) => r.game_id === g.id && r.team_id === teamId)
+    if (!res) return null
+    return isMultiRound(g) && res.points != null ? Number(res.points) : Number((sec.rank_points || {})[String(res.rank)] || 0)
+  }
 
   return (
     <div className="space-y-6">
@@ -198,6 +205,7 @@ export function Dashboard() {
             <tr className="text-left border-b border-slate-200">
               <th className="label p-4">สี</th>
               {scoredSections.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} ({fmt(x.weight)}%)</th>)}
+              {gameCols.map(({ g }) => <th key={g.id} className="label p-4 text-right !text-slate-500 whitespace-nowrap">{g.name}</th>)}
               {bonusSections.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} (+{fmt(x.points)})</th>)}
               {hasAdj && <th className="label p-4 text-right">ปรับคะแนน</th>}
               {show && <th className="label p-4 text-right">รวม</th>}
@@ -211,6 +219,10 @@ export function Dashboard() {
                 {r.parts.map((p) => (
                   <td key={p.section.id} className="p-4 text-right font-semibold">{fmt(p.pct)}</td>
                 ))}
+                {gameCols.map(({ g, sec }) => {
+                  const v = gamePts(g, sec, r.team.id)
+                  return <td key={g.id} className="p-4 text-right tabular-nums text-slate-500">{v == null ? <span className="text-slate-300">–</span> : fmt(v)}</td>
+                })}
                 {r.bonuses.map((b) => (
                   <td key={b.section.id} className="p-4 text-right">{b.got ? <span className="pill pill-green">+{fmt(b.pct)}</span> : <span className="text-slate-300">–</span>}</td>
                 ))}
@@ -219,7 +231,7 @@ export function Dashboard() {
                 {show && <td className="p-4 text-right"><span className={`inline-grid place-items-center w-9 h-9 rounded-full font-extrabold ${r.rank === 1 ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'}`}>{r.rank}</span></td>}
               </tr>
             ))}
-            {!standings.length && <tr><td colSpan={sections.rows.length + 4} className="p-8 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>}
+            {!standings.length && <tr><td colSpan={sections.rows.length + gameCols.length + 4} className="p-8 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>}
           </tbody>
         </table>
       </div>
