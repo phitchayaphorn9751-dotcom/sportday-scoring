@@ -285,6 +285,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
 
   // ---------- กระดานคะแนนเต็มจอ (เปิดจากปุ่มใต้แต่ละคู่) ----------
   const [board, setBoard] = useState(null)
+  const [editDone, setEditDone] = useState(false) // เปิดแก้แต้มรายยกของคู่ที่จบแล้ว
   const [viewOnly, setViewOnly] = useState(false) // โหมดดูอย่างเดียว (ฉายจอ): กดแต้มไม่ได้ และตามยกล่าสุดอัตโนมัติ
   const [curSet, setCurSet] = useState(0)
   const shownSets = (m) => {
@@ -293,11 +294,11 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
   const openBoard = (m) => {
     const st = setsOf(m)
     const first = Array.from({ length: bestOf }, (_, i) => i).find((i) => ((st[i]?.[0] || 0) + (st[i]?.[1] || 0)) === 0)
-    setCurSet(m.winner ? 0 : first ?? bestOf - 1); setBoard(m.id)
+    setCurSet(m.winner ? 0 : first ?? bestOf - 1); setEditDone(false); setBoard(m.id)
   }
   useEffect(() => {
     if (!board) return
-    const onKey = (e) => { if (e.key === 'Escape') { setBoard(null); setViewOnly(false) } }
+    const onKey = (e) => { if (e.key === 'Escape') { setBoard(null); setViewOnly(false); setEditDone(false) } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [board])
@@ -350,7 +351,8 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
         const Side = ({ k }) => {
           const t = teamOf(bm[k])
           const idx = k === 'team_a' ? 0 : 1
-          const v = st[cs]?.[idx] ?? 0
+          const done = Boolean(bm.winner) && !editDone // จบเกมแล้ว → แสดงคะแนนรวมตัวใหญ่แทนแต้มของยก
+          const v = done ? (idx === 0 ? tl.a : tl.b) : (st[cs]?.[idx] ?? 0)
           const isW = bm.winner && bm.winner === bm[k]
           const minus = (cls) => <button type="button" className={`${cls} rounded-full bg-black/25 hover:bg-black/35 font-black leading-none shrink-0`} onClick={() => bump(bm, k, cs, -1)}>−</button>
           const plus = (cls) => <button type="button" className={`${cls} rounded-full bg-black/35 hover:bg-black/45 font-black leading-none shadow-xl shrink-0`} onClick={() => bump(bm, k, cs, 1)}>+</button>
@@ -359,15 +361,16 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
               style={{ background: t?.color || '#334155', color: ink(t?.color) }}>
               <div className="text-2xl sm:text-4xl wide:text-5xl font-black text-center break-words max-w-full">{isW && '🏆 '}{t?.name}</div>
               {/* จอแคบ/แนวตั้ง: − แต้ม + อยู่แถวเดียวกัน เพื่อไม่กินความสูง */}
+              {done && <div className="text-sm sm:text-lg font-extrabold tracking-widest opacity-90">คะแนนรวม</div>}
               <div className="wide:hidden flex items-center justify-center gap-3 sm:gap-6 w-full">
-                {!locked && minus('w-14 h-14 sm:w-20 sm:h-20 text-4xl sm:text-5xl')}
+                {!locked && !done && minus('w-14 h-14 sm:w-20 sm:h-20 text-4xl sm:text-5xl')}
                 <div className="text-[5.5rem] sm:text-[8rem] leading-none font-black tabular-nums min-w-[1.2em] text-center">{v}</div>
-                {!locked && plus('w-20 h-20 sm:w-28 sm:h-28 text-5xl sm:text-6xl')}
+                {!locked && !done && plus('w-20 h-20 sm:w-28 sm:h-28 text-5xl sm:text-6xl')}
               </div>
               {/* จอกว้าง/มือถือแนวนอน: แต้มด้านบน ปุ่มด้านล่าง ขนาดตามความสูงจอ */}
               <div className="hidden wide:flex flex-col items-center gap-3 min-h-0">
                 <div className="text-[clamp(5rem,20vh,13rem)] leading-none font-black tabular-nums">{v}</div>
-                {!locked && (
+                {!locked && !done && (
                   <div className="flex items-center gap-5">
                     {minus('w-[clamp(3rem,9vh,5rem)] h-[clamp(3rem,9vh,5rem)] text-4xl')}
                     {plus('w-[clamp(4.5rem,16vh,10rem)] h-[clamp(4.5rem,16vh,10rem)] text-6xl')}
@@ -382,11 +385,11 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-white/10 flex-wrap sticky top-0 z-10 bg-[#07080f]">
               <div className="font-extrabold text-lg">{game.name}</div>
               <span className="pill pill-slate">{roundName(bm.round, R)}</span>
-              <span className="rounded-full bg-purple-500 text-white font-black px-4 py-1 text-base sm:text-lg">{bestOf > 1 ? `ยก ${cs + 1} / ${bestOf}` : 'ยก 1'}</span>
+              <span className="rounded-full bg-purple-500 text-white font-black px-4 py-1 text-base sm:text-lg">{bm.winner && !editDone ? 'จบเกม' : bestOf > 1 ? `ยก ${cs + 1} / ${bestOf}` : 'ยก 1'}</span>
               <div className="ml-auto flex gap-2">
                 <button type="button" className={viewOnly ? 'btn-dark' : 'btn-light'} onClick={() => setViewOnly(!viewOnly)}>{viewOnly ? '✎ กลับไปกรอกคะแนน' : '👁 ดูอย่างเดียว'}</button>
                 <button type="button" className="btn-light" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⛶ เต็มจอ</button>
-                <button type="button" className="btn-dark" onClick={() => { setBoard(null); setViewOnly(false) }}>✕ ปิด</button>
+                <button type="button" className="btn-dark" onClick={() => { setBoard(null); setViewOnly(false); setEditDone(false) }}>✕ ปิด</button>
               </div>
             </div>
             <div className="flex-1 flex flex-col wide:flex-row min-h-0">
@@ -407,7 +410,12 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                 {winner ? (
                   <div className="text-center">
                     <div className="text-xl font-black">🏆 {winner.name} ชนะ</div>
-                    {!disabled && !viewOnly && <button type="button" className="btn-light mt-2" onClick={() => { reopen(bm) }}>ยกเลิกผลจบเกม</button>}
+                    {!disabled && !viewOnly && (
+                      <div className="mt-2 flex flex-col gap-2">
+                        <button type="button" className="btn-light" onClick={() => setEditDone(!editDone)}>{editDone ? '↩ ดูคะแนนรวม' : '✎ แก้แต้มรายยก'}</button>
+                        <button type="button" className="btn-light" onClick={() => { reopen(bm) }}>ยกเลิกผลจบเกม</button>
+                      </div>
+                    )}
                   </div>
                 ) : !locked && (
                   <div className="flex wide:flex-col gap-2 w-full">
