@@ -12,12 +12,16 @@ export function averageScore(values, trim) {
   return v.length ? sum(v) / v.length : 0
 }
 
+/** เกมเล่นพร้อมกันหลายรอบ → คะแนนเกม = เฉลี่ยคะแนนอันดับของทุกรอบ */
+export const isMultiRound = (g) => g?.format === 'ranking' && Number(g.rounds) > 1
+
 function rankPart(team, sec, games, results) {
   const rp = sec.rank_points || {}
   const gs = games.filter((g) => g.section_id === sec.id)
   const ids = new Set(gs.map((g) => g.id))
   const max = gs.length * Number(rp['1'] || 0)
-  const raw = sum(results.filter((r) => r.team_id === team.id && ids.has(r.game_id)).map((r) => Number(rp[String(r.rank)] || 0)))
+  const multi = new Set(gs.filter(isMultiRound).map((g) => g.id))
+  const raw = sum(results.filter((r) => r.team_id === team.id && ids.has(r.game_id)).map((r) => (multi.has(r.game_id) && r.points != null ? Number(r.points) : Number(rp[String(r.rank)] || 0))))
   return { raw, max, pct: max ? (raw / max) * Number(sec.weight) : 0 }
 }
 

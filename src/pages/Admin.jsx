@@ -434,7 +434,7 @@ export function CriteriaPage() {
               <div>
                 <H sub="การสุ่มจับคู่และบันทึกผลแต่ละเกมอยู่ที่เมนู กรอกคะแนน">เกมในส่วนนี้</H>
                 <EditableTable table="games" noun="เกม" rows={games.rows.filter((g) => g.section_id === current.id)} reload={games.reload}
-                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }, { key: 'format', label: 'รูปแบบ', type: 'select', options: [['bracket', 'แข่งแพ้คัดออก (แผนผัง)'], ['ranking', 'เล่นพร้อมกันทุกสี (กรอกอันดับ)']] }]} />
+                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }, { key: 'rounds', label: 'จำนวนรอบ (เฉลี่ยคะแนน)', type: 'number', w: 'w-40' }, { key: 'format', label: 'รูปแบบ', type: 'select', options: [['bracket', 'แข่งแพ้คัดออก (แผนผัง)'], ['ranking', 'เล่นพร้อมกันทุกสี (กรอกอันดับ)']] }]} />
               </div>
             </>
           ) : (
@@ -684,6 +684,7 @@ function ResetPage() {
   const resetGame = (g) => run(`รีเซ็ตผลของเกม "${g.name}" (สายแข่ง + อันดับ)?`, [
     supabase.from('matches').delete().eq('game_id', g.id),
     supabase.from('game_results').delete().eq('game_id', g.id),
+    supabase.from('game_round_ranks').delete().eq('game_id', g.id),
   ], `รีเซ็ตเกม ${g.name} แล้ว`)
 
   const resetCriteria = (sec, extra) => {
@@ -700,6 +701,7 @@ function ResetPage() {
     supabase.from('scores').delete().not('id', 'is', null),
     supabase.from('matches').delete().not('id', 'is', null),
     supabase.from('game_results').delete().not('game_id', 'is', null),
+    supabase.from('game_round_ranks').delete().not('game_id', 'is', null),
     supabase.from('bonus_values').delete().not('section_id', 'is', null),
     supabase.from('score_adjustments').delete().not('id', 'is', null),
   ], 'รีเซ็ตคะแนนทั้งหมดแล้ว')

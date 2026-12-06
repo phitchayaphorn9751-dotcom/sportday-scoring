@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fmt, bonusWinners } from '../lib/scoring'
+import { fmt, bonusWinners, isMultiRound } from '../lib/scoring'
 import { TeamDot, inkOn, tint } from '../Team.jsx'
 import { notify } from '../lib/supabase'
 
@@ -70,10 +70,10 @@ export default function McSummary({ standings, teams, sections, games, results, 
         const lines = (ps?.games || []).map((x) => {
           const res = results.find((q) => q.game_id === x.g.id && q.team_id === r.team.id)
           if (!res) return { icon: '⏳', label: `${x.g.name} · ยังไม่มีผล`, value: '–', win: false }
-          const pts = Number(rp[String(res.rank)] || 0)
+          const pts = isMultiRound(x.g) && res.points != null ? Number(res.points) : Number(rp[String(res.rank)] || 0)
           if (res.rank === 1) wins.push(`ชนะเลิศเกม ${x.g.name}`)
           const label = res.rank === 1 ? 'ชนะเลิศ' : res.rank === 2 ? 'รองชนะเลิศ' : res.rank === 3 ? 'อันดับ 3 (ร่วม)' : `อันดับ ${res.rank}`
-          return { icon: MEDAL[Math.min(res.rank, 4) - 1], label: `${x.g.name} · ${label}`, value: `+${fmt(pts)} แต้ม`, win: res.rank === 1 }
+          return { icon: MEDAL[Math.min(res.rank, 4) - 1], label: `${x.g.name} · ${label}${isMultiRound(x.g) ? ` (เฉลี่ย ${x.g.rounds} รอบ)` : ''}`, value: `+${fmt(pts)} แต้ม`, win: res.rank === 1 }
         })
         sections.push({ id: sec.id, name: sec.name, note: `รวม ${fmt(p.raw)}/${fmt(p.max)} แต้ม → ${fmt(sec.weight)}%`, points: p.pct, lines })
       } else {

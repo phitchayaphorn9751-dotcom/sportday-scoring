@@ -25,62 +25,129 @@ function useAdjust(game, canDraw) {
   return { adjOf, adjust }
 }
 
-/* ---------- เกมเล่นพร้อมกันทุกสี: เลือกสีที่ได้อันดับ 1-4 ตรงๆ ---------- */
+/* ---------- เกมเล่นพร้อมกันทุกสี: เลือกสีที่ได้อันดับ 1-4 ตรงๆ (หลายรอบ → คะแนนเกมเฉลี่ยตามจำนวนรอบ) ---------- */
 function RankEntry({ game, index = 0, teams, results, reloadResults, userId, canDraw, disabled }) {
   const { adjOf, adjust } = useAdjust(game, canDraw)
+  const sections = useRows('sections', 'sort_order')
+  const rr = useRows('game_round_ranks', 'round')
+  useRealtime(['game_round_ranks'], () => rr.reload())
+  const N = Math.max(1, Number(game.rounds) || 1)
+  const multi = N > 1
   const mine = results.filter((r) => r.game_id === game.id)
+  const myRounds = rr.rows.filter((r) => r.game_id === game.id)
   const places = Math.min(4, teams.length)
-  const at = (n) => mine.find((r) => r.rank === n)?.team_id || ''
+  const rp = sections.rows.find((x) => x.id === game.section_id)?.rank_points || {}
+  const pts = (rank) => Number(rp[String(rank)] || 0)
+  const at = (round, n) => (multi ? myRounds.find((r) => r.round === round && r.rank === n) : mine.find((r) => r.rank === n))?.team_id || ''
   const done = teams.length > 0 && teams.every((t) => mine.some((r) => r.team_id === t.id))
   const MED = ['🥇', '🥈', '🥉', '🏅']
+  const nameOf = (id) => teams.find((t) => t.id === id)?.name
 
-  const pick = async (n, teamId) => {
-    const old = at(n)
-    if (old === teamId) return
-    let q = await supabase.from('game_results').delete().eq('game_id', game.id).eq('rank', n)
+  // รวมทุกรอบ → ถ้ากรอกครบทุกรอบทุกสี เขียนอันดับสุดท้าย + คะแนนเฉลี่ยลงผลเกม ไม่ครบ = ยังไม่นับ
+  const sync = async () => {
+    const { data, error } = await supabase.from('game_round_ranks').select('*').eq('game_id', game.id)
+    if (fail(error)) return false
+    const per = new Map(teams.map((t) => [t.id, []]))
+    data.forEach((r) => per.get(r.team_id)?.push(r))
+    const full = teams.length > 0 && [...per.values()].every((l) => new Set(l.map((x) => x.round)).size >= N && l.filter((x) => x.round <= N).length === N)
+    if (!full) return !fail((await supabase.from('game_results').delete().eq('game_id', game.id)).error)
+    const avg = new Map([...per].map(([id, l]) => [id, l.filter((x) => x.round <= N).reduce((a, x) => a + pts(x.rank), 0) / N]))
+    const rows = teams.map((t) => ({ game_id: game.id, team_id: t.id, rank: 1 + teams.filter((o) => avg.get(o.id) > avg.get(t.id) + 1e-9).length, points: avg.get(t.id), updated_by: userId }))
+    return !fail((await supabase.from('game_results').upsert(rows)).error)
+  }
+
+  const pick = async (round, n, teamId) => {
+    if (at(round, n) === teamId) return
+    if (!multi) {
+      let q = await supabase.from('game_results').delete().eq('game_id', game.id).eq('rank', n)
+      if (fail(q.error)) return
+      if (teamId) {
+        q = await supabase.from('game_results').delete().eq('game_id', game.id).eq('team_id', teamId)
+        if (fail(q.error)) return
+        q = await supabase.from('game_results').insert({ game_id: game.id, team_id: teamId, rank: n, updated_by: userId })
+        if (fail(q.error)) return
+        notify(`${game.name}: ${nameOf(teamId)} ได้อันดับ ${n} แล้ว`)
+      } else notify(`ล้างอันดับ ${n} ของ ${game.name} แล้ว`)
+      reloadResults(); return
+    }
+    let q = await supabase.from('game_round_ranks').delete().eq('game_id', game.id).eq('round', round).eq('rank', n)
     if (fail(q.error)) return
     if (teamId) {
-      q = await supabase.from('game_results').delete().eq('game_id', game.id).eq('team_id', teamId)
+      q = await supabase.from('game_round_ranks').delete().eq('game_id', game.id).eq('round', round).eq('team_id', teamId)
       if (fail(q.error)) return
-      q = await supabase.from('game_results').insert({ game_id: game.id, team_id: teamId, rank: n, updated_by: userId })
+      q = await supabase.from('game_round_ranks').insert({ game_id: game.id, round, team_id: teamId, rank: n, updated_by: userId })
       if (fail(q.error)) return
-      notify(`${game.name}: ${teams.find((t) => t.id === teamId)?.name} ได้อันดับ ${n} แล้ว`)
-    } else notify(`ล้างอันดับ ${n} ของ ${game.name} แล้ว`)
-    reloadResults()
+      notify(`${game.name} รอบ ${round}: ${nameOf(teamId)} ได้อันดับ ${n} แล้ว`)
+    } else notify(`ล้างอันดับ ${n} รอบ ${round} ของ ${game.name} แล้ว`)
+    await sync(); rr.reload(); reloadResults()
   }
   const clearAll = async () => {
-    if (!(await confirmBox(`ล้างอันดับทั้งหมดของ "${game.name}"?`, 'ล้าง'))) return
+    if (!(await confirmBox(`ล้างอันดับทั้งหมดของ "${game.name}"${multi ? ' (ทุกรอบ)' : ''}?`, 'ล้าง'))) return
     if (fail((await supabase.from('game_results').delete().eq('game_id', game.id)).error)) return
-    notify(`ล้างอันดับ ${game.name} แล้ว`); reloadResults()
+    if (fail((await supabase.from('game_round_ranks').delete().eq('game_id', game.id)).error)) return
+    notify(`ล้างอันดับ ${game.name} แล้ว`); rr.reload(); reloadResults()
   }
 
+  const Block = ({ round }) => (
+    <div className="space-y-2.5">
+      {multi && <div className="label">รอบที่ {round} / {N}</div>}
+      {Array.from({ length: places }, (_, i) => i + 1).map((n) => {
+        const t = teams.find((x) => x.id === at(round, n))
+        return (
+          <div key={n} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${t ? '' : 'border border-dashed border-slate-200'}`}
+            style={t ? { background: `${t.color}38`, borderLeft: `5px solid ${t.color}` } : undefined}>
+            <span className="text-2xl w-9 text-center">{MED[n - 1]}</span>
+            <span className="font-bold w-14">อันดับ {n}</span>
+            <select className="input flex-1 min-w-0" value={at(round, n)} disabled={disabled} onChange={(e) => pick(round, n, e.target.value)}>
+              <option value="">— ยังไม่เลือก —</option>
+              {teams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            {!multi && t && adjOf(t.id).length > 0 && (() => { const sum = adjOf(t.id).reduce((a, x) => a + Number(x.points), 0); return <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span> })()}
+            {!multi && t && canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
+          </div>
+        )
+      })}
+    </div>
+  )
+
+  const roundsDone = multi ? Array.from({ length: N }, (_, i) => i + 1).filter((r) => teams.every((t) => myRounds.some((x) => x.round === r && x.team_id === t.id))).length : 0
+  const started = mine.length > 0 || myRounds.length > 0
   return (
     <div id={`game-${game.id}`} className="rounded-3xl border-2 border-slate-200 bg-white overflow-hidden shadow-sm scroll-mt-4">
       <div className="flex items-center gap-3 flex-wrap bg-orange-50 border-b-2 border-orange-100 px-5 py-4">
         <span className="w-9 h-9 shrink-0 rounded-full bg-orange-500 text-white font-extrabold grid place-items-center shadow-md shadow-orange-500/30">{index + 1}</span>
         <div className="font-extrabold text-xl">{game.name}</div>
-        <span className={`pill ${done ? 'pill-green' : mine.length ? 'pill-orange' : 'pill-slate'}`}>{done ? '✓ จบแล้ว' : mine.length ? 'กำลังกรอก' : 'ยังไม่มีผล'}</span>
-        <span className="pill pill-slate">เล่นพร้อมกันทุกสี</span>
-        {mine.length > 0 && !disabled && <button className="btn-danger ml-auto" onClick={clearAll}>ล้าง</button>}
+        <span className={`pill ${done ? 'pill-green' : started ? 'pill-orange' : 'pill-slate'}`}>{done ? '✓ จบแล้ว' : started ? (multi ? `กรอกแล้ว ${roundsDone}/${N} รอบ` : 'กำลังกรอก') : 'ยังไม่มีผล'}</span>
+        <span className="pill pill-slate">เล่นพร้อมกันทุกสี{multi ? ` · ${N} รอบ` : ''}</span>
+        {started && !disabled && <button className="btn-danger ml-auto" onClick={clearAll}>ล้าง</button>}
       </div>
-      <div className="p-5 space-y-2.5">
-        <p className="text-sm text-slate-500">เลือกสีที่ได้แต่ละอันดับ (เลือกสีที่อยู่อันดับอื่นแล้วจะย้ายมาให้)</p>
-        {Array.from({ length: places }, (_, i) => i + 1).map((n) => {
-          const t = teams.find((x) => x.id === at(n))
-          return (
-            <div key={n} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${t ? '' : 'border border-dashed border-slate-200'}`}
-              style={t ? { background: `${t.color}38`, borderLeft: `5px solid ${t.color}` } : undefined}>
-              <span className="text-2xl w-9 text-center">{MED[n - 1]}</span>
-              <span className="font-bold w-14">อันดับ {n}</span>
-              <select className="input flex-1 min-w-0" value={at(n)} disabled={disabled} onChange={(e) => pick(n, e.target.value)}>
-                <option value="">— ยังไม่เลือก —</option>
-                {teams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </select>
-              {t && adjOf(t.id).length > 0 && (() => { const sum = adjOf(t.id).reduce((a, x) => a + Number(x.points), 0); return <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span> })()}
-              {t && canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
+      <div className="p-5 space-y-5">
+        <p className="text-sm text-slate-500">
+          เลือกสีที่ได้แต่ละอันดับ (เลือกสีที่อยู่อันดับอื่นแล้วจะย้ายมาให้)
+          {multi && ` · คะแนนเกม = เฉลี่ยคะแนนอันดับของ ${N} รอบ (นับเมื่อกรอกครบทุกรอบ)`}
+        </p>
+        {Array.from({ length: N }, (_, i) => <div key={i}>{Block({ round: i + 1 })}</div>)}
+        {multi && done && (
+          <div className="rounded-2xl border border-slate-200 p-4">
+            <div className="label mb-2">สรุปเกมนี้ (เฉลี่ย {N} รอบ)</div>
+            <div className="space-y-2">
+              {[...mine].sort((a, b) => a.rank - b.rank).map((r) => {
+                const t = teams.find((x) => x.id === r.team_id)
+                if (!t) return null
+                const sum = adjOf(t.id).reduce((a, x) => a + Number(x.points), 0)
+                return (
+                  <div key={r.team_id} className="flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ background: `${t.color}38`, borderLeft: `5px solid ${t.color}` }}>
+                    <span className="text-2xl w-9 text-center">{MED[Math.min(r.rank, 4) - 1]}</span>
+                    <span className="font-bold flex-1">{t.name}</span>
+                    <span className="font-extrabold tabular-nums">เฉลี่ย {Math.round(Number(r.points) * 100) / 100} แต้ม</span>
+                    {sum !== 0 && <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span>}
+                    {canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
+                  </div>
+                )
+              })}
             </div>
-          )
-        })}
+          </div>
+        )}
       </div>
     </div>
   )
