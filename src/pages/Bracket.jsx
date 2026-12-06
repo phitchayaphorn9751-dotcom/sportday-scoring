@@ -332,7 +332,6 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
           const t = teamOf(bm[k])
           const idx = k === 'team_a' ? 0 : 1
           const v = st[cs]?.[idx] ?? 0
-          const total = idx === 0 ? tl.a : tl.b
           const isW = bm.winner && bm.winner === bm[k]
           const minus = (cls) => <button type="button" className={`${cls} rounded-full bg-black/25 hover:bg-black/35 font-black leading-none shrink-0`} onClick={() => bump(bm, k, cs, -1)}>−</button>
           const plus = (cls) => <button type="button" className={`${cls} rounded-full bg-black/35 hover:bg-black/45 font-black leading-none shadow-xl shrink-0`} onClick={() => bump(bm, k, cs, 1)}>+</button>
@@ -340,7 +339,6 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             <div className={`flex-none wide:flex-1 wide:min-h-0 flex flex-col items-center justify-center gap-2 sm:gap-3 px-4 py-5 sm:p-6 relative transition ${bm.winner && !isW ? 'opacity-45' : ''}`}
               style={{ background: t?.color || '#334155', color: ink(t?.color) }}>
               <div className="text-2xl sm:text-4xl wide:text-5xl font-black text-center break-words max-w-full">{isW && '🏆 '}{t?.name}</div>
-              <div className="text-sm sm:text-base font-extrabold opacity-90">คะแนนรวม <span className="text-2xl sm:text-3xl tabular-nums">{total}</span></div>
               {/* จอแคบ/แนวตั้ง: − แต้ม + อยู่แถวเดียวกัน เพื่อไม่กินความสูง */}
               <div className="wide:hidden flex items-center justify-center gap-3 sm:gap-6 w-full">
                 {!locked && minus('w-14 h-14 sm:w-20 sm:h-20 text-4xl sm:text-5xl')}
@@ -365,7 +363,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-white/10 flex-wrap sticky top-0 z-10 bg-[#07080f]">
               <div className="font-extrabold text-lg">{game.name}</div>
               <span className="pill pill-slate">{roundName(bm.round, R)}</span>
-              <span className="pill pill-orange">{bestOf > 1 ? `${bestOf} ยก · นับคะแนนรวม` : 'ยกเดียว'}</span>
+              <span className="rounded-full bg-purple-500 text-white font-black px-4 py-1 text-base sm:text-lg">{bestOf > 1 ? `ยก ${cs + 1} / ${bestOf}` : 'ยก 1'}</span>
               <div className="ml-auto flex gap-2">
                 <button type="button" className="btn-light" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⛶ เต็มจอ</button>
                 <button type="button" className="btn-dark" onClick={() => setBoard(null)}>✕ ปิด</button>
