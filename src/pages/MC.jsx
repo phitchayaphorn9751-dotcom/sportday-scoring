@@ -18,7 +18,7 @@ function placed(items, key) {
 const names = (list) => list.map((t) => t.name).join(' และ ')
 
 /** สรุปหน้าเดียวสำหรับพิธีกร: ใครชนะ ชนะอะไร ได้คะแนนเท่าไหร่ + สคริปต์พร้อมอ่าน */
-export default function McSummary({ standings, teams, sections, games, results, settings, bonusValues = [], progressOf, show, onReveal }) {
+export default function McSummary({ standings, teams, sections, games, results, settings, bonusValues = [], adjustments = [], progressOf, show, onReveal }) {
   const [open, setOpen] = useState(null) // ทีมที่กางรายละเอียดอยู่
   if (!show) {
     return (
@@ -87,6 +87,10 @@ export default function McSummary({ standings, teams, sections, games, results, 
       if (b.got) wins.push(`${b.section.name} +${fmt(b.pct)}`)
       sections.push({ id: b.section.id, name: b.section.name, bonus: true, note: b.got ? 'ได้รับ' : 'ไม่ได้รับ', points: b.pct, lines: [] })
     })
+    if (r.adjs?.length) {
+      sections.push({ id: 'adj', name: 'ปรับคะแนนพิเศษ', bonus: true, note: '', points: r.adj,
+        lines: r.adjs.map((a) => ({ icon: Number(a.points) > 0 ? '➕' : '➖', label: `${a.reason}${a.game_id ? ` · ${games.find((g) => g.id === a.game_id)?.name || ''}` : ''}`, value: `${Number(a.points) > 0 ? '+' : ''}${fmt(Number(a.points))}`, win: false })) })
+    }
     return { wins, sections }
   }
 
@@ -160,6 +164,7 @@ export default function McSummary({ standings, teams, sections, games, results, 
                     <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
                       {r.parts.map((p) => <span key={p.section.id}>{p.section.name} {fmt(p.pct)}</span>)}
                       {r.bonuses.filter((b) => b.got).map((b) => <span key={b.section.id}>{b.section.name} +{fmt(b.pct)}</span>)}
+                      {r.adj ? <span>ปรับ {r.adj > 0 ? '+' : ''}{fmt(r.adj)}</span> : null}
                     </div>
                   </div>
                   <div className="ml-auto flex items-center gap-3">

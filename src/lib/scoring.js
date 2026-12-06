@@ -42,7 +42,7 @@ export function bonusWinners(sec, teams, bonusValues) {
   return max > 0 ? teams.filter((t) => amount(t) === max) : []
 }
 
-export function computeStandings({ teams, sections, games, results, criteria, scores, settings, bonusValues = [] }) {
+export function computeStandings({ teams, sections, games, results, criteria, scores, settings, bonusValues = [], adjustments = [] }) {
   if (!settings) return []
   const scored = sections.filter((x) => x.kind !== 'bonus')
   const bonusSecs = sections.filter((x) => x.kind === 'bonus')
@@ -58,8 +58,10 @@ export function computeStandings({ teams, sections, games, results, criteria, sc
       return { section: sec, got, pct: got ? Number(sec.points) : 0 }
     })
     const bonus = sum(bonuses.map((x) => x.pct))
-    const total = sum(parts.map((p) => p.pct)) + bonus
-    return { team: t, parts, bonuses, bonus, total }
+    const adjs = adjustments.filter((a) => a.team_id === t.id)
+    const adj = sum(adjs.map((a) => Number(a.points)))
+    const total = sum(parts.map((p) => p.pct)) + bonus + adj
+    return { team: t, parts, bonuses, bonus, adjs, adj, total }
   })
 
   const sorted = [...rows].sort((a, b) => b.total - a.total)

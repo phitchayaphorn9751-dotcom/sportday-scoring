@@ -36,6 +36,7 @@ h1, h2, h3 { font-family: 'Kanit', 'Inter', sans-serif; }
 .pill-orange { @apply bg-orange-100 text-orange-600; }
 .pill-blue { @apply bg-blue-100 text-blue-600; }
 .pill-green { @apply bg-emerald-100 text-emerald-600; }
+.pill-red { @apply bg-red-100 text-red-600; }
 .pill-slate { @apply bg-slate-100 text-slate-500; }
 
 /* แท็บแบบ pill ในกรอบ */
