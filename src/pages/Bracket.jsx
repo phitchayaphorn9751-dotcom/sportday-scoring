@@ -241,11 +241,28 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     return { a: st.reduce((n, x) => n + (x[0] || 0), 0), b: st.reduce((n, x) => n + (x[1] || 0), 0) }
   }
   const bump = async (m, key, i, delta) => {
-    if (disabled || m.is_bye || m.winner || !m.team_a || !m.team_b) return
+    if (disabled || m.is_bye || !m.team_a || !m.team_b) return
     const arr = setsOf(m).map((x) => [...x])
     while (arr.length <= i) arr.push([0, 0])
     const idx = key === 'team_a' ? 0 : 1
-    arr[i][idx] = Math.max(0, arr[i][idx] + delta)
+    const before = arr[i][idx]
+    arr[i][idx] = Math.max(0, before + delta)
+    if (arr[i][idx] === before) return
+    // คู่ที่จบแล้วแต่กดแต้มผิด → แก้แต้มได้เลย ผู้ชนะคำนวณใหม่ตามคะแนนรวม (เสมอ = ยกเลิกผลคู่นี้)
+    if (m.winner) {
+      const ta = arr.reduce((n, x) => n + (x[0] || 0), 0), tb = arr.reduce((n, x) => n + (x[1] || 0), 0)
+      const newW = ta === tb ? null : ta > tb ? m.team_a : m.team_b
+      if (newW !== m.winner) {
+        const nx = ms.find((x) => x.round === m.round + 1 && x.slot === Math.floor(m.slot / 2))
+        const affected = nx && (nx.winner || (nx.sets || []).some((x) => (x[0] || 0) + (x[1] || 0) > 0))
+        const msg = newW ? `แต้มใหม่ทำให้ผู้ชนะเปลี่ยนเป็น ${teamOf(newW)?.name}` : 'แต้มรวมเสมอกัน ผลของคู่นี้จะถูกยกเลิก'
+        if (affected && !(await confirmBox(`${msg}\nผลของรอบถัดไปที่เกี่ยวข้องจะถูกล้าง ต้องการแก้ไขหรือไม่?`, 'แก้ไข'))) return
+        setPend((x) => ({ ...x, [m.id]: arr }))
+        await run(() => persist(applyWinner(ms.map((x) => (x.id === m.id ? { ...x, sets: arr } : x)), m.id, newW)), newW ? `${msg} (${ta} - ${tb})` : `แต้มรวมเสมอกัน ${ta} - ${tb} ยกเลิกผลคู่นี้แล้ว กด "จบเกม" ใหม่เมื่อมีผู้ชนะ`)
+        setPend((x) => { const n = { ...x }; delete n[m.id]; return n })
+        return
+      }
+    }
     setPend((x) => ({ ...x, [m.id]: arr }))
     const { error } = await supabase.from('matches').update({ sets: arr }).eq('id', m.id)
     if (fail(error)) { setPend((x) => { const n = { ...x }; delete n[m.id]; return n }); return }
@@ -262,8 +279,8 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
   }
   const reopen = async (m) => {
     if (disabled || busy) return
-    if (!(await confirmBox(`เปิดคู่นี้เพื่อแก้แต้มใหม่?\nผลของคู่นี้และรอบถัดไปที่เกี่ยวข้องจะถูกล้าง`, 'เปิดแก้ไข'))) return
-    run(() => persist(applyWinner(ms, m.id, null)), 'เปิดคู่นี้เพื่อแก้ไขแล้ว')
+    if (!(await confirmBox(`ยกเลิกผลจบเกมของคู่นี้?\nแต้มยังอยู่ แต่ผู้ชนะและผลรอบถัดไปที่เกี่ยวข้องจะถูกล้าง`, 'ยกเลิกผล'))) return
+    run(() => persist(applyWinner(ms, m.id, null)), 'ยกเลิกผลจบเกมของคู่นี้แล้ว')
   }
 
   // ---------- กระดานคะแนนเต็มจอ (เปิดจากปุ่มใต้แต่ละคู่) ----------
@@ -328,7 +345,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
         const st = setsOf(bm), tl = tally(bm), shown = shownSets(bm)
         const lastScored = st.reduce((n, x, i) => ((x?.[0] || 0) + (x?.[1] || 0) > 0 ? i : n), 0)
         const cs = viewOnly ? Math.min(lastScored, shown - 1) : Math.min(curSet, shown - 1)
-        const locked = Boolean(bm.winner) || disabled || viewOnly
+        const locked = disabled || viewOnly
         const winner = teamOf(bm.winner)
         const Side = ({ k }) => {
           const t = teamOf(bm[k])
@@ -390,7 +407,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                 {winner ? (
                   <div className="text-center">
                     <div className="text-xl font-black">🏆 {winner.name} ชนะ</div>
-                    {!disabled && !viewOnly && <button type="button" className="btn-light mt-2" onClick={() => { reopen(bm) }}>แก้ไขผล</button>}
+                    {!disabled && !viewOnly && <button type="button" className="btn-light mt-2" onClick={() => { reopen(bm) }}>ยกเลิกผลจบเกม</button>}
                   </div>
                 ) : !locked && (
                   <div className="flex wide:flex-col gap-2 w-full">
@@ -485,9 +502,9 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                             return (
                               <div key={i} className="flex items-center justify-center gap-1">
                                 <span className="text-[10px] font-bold text-slate-400 w-5 text-right">ยก{i + 1}</span>
-                                {!m.winner && !disabled && <button type="button" className="btn-light !w-6 !h-6 !p-0 grid place-items-center text-sm leading-none" onClick={() => bump(m, key2, i, -1)}>−</button>}
+                                {!disabled && <button type="button" className="btn-light !w-6 !h-6 !p-0 grid place-items-center text-sm leading-none" onClick={() => bump(m, key2, i, -1)}>−</button>}
                                 <span className={`min-w-6 text-center font-black tabular-nums ${wonSet ? 'text-emerald-400' : ''}`}>{v}</span>
-                                {!m.winner && !disabled && <button type="button" className="btn-dark !w-6 !h-6 !p-0 grid place-items-center text-sm leading-none" onClick={() => bump(m, key2, i, 1)}>+</button>}
+                                {!disabled && <button type="button" className="btn-dark !w-6 !h-6 !p-0 grid place-items-center text-sm leading-none" onClick={() => bump(m, key2, i, 1)}>+</button>}
                               </div>
                             )
                           })}
@@ -544,7 +561,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                                     <div className="space-y-1.5">
                                       <button type="button" className="btn-light w-full text-xs" onClick={() => openBoard(m)}>📺 กระดานคะแนน</button>
                                       {m.winner
-                                        ? <button type="button" className="btn-light w-full text-xs" disabled={busy} onClick={() => reopen(m)}>✓ จบเกมแล้ว · แก้ไข</button>
+                                        ? <button type="button" className="btn-light w-full text-xs" disabled={busy} onClick={() => reopen(m)}>✓ จบเกมแล้ว · ยกเลิกผล</button>
                                         : <button type="button" className="btn-dark w-full text-xs" disabled={busy} onClick={() => finish(m)}>🏁 จบเกม</button>}
                                     </div>
                                   )}
@@ -561,7 +578,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : `นับแต้มแต่ละยกด้วย + / − ใต้ชื่อสี (${bestOf > 1 ? `${bestOf} ยก รวมคะแนนทุกยก ใครมากกว่าชนะ` : 'ยกเดียว'}) แล้วกด "จบเกม" หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง · `}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
+            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : `นับแต้มแต่ละยกด้วย + / − ใต้ชื่อสี (กดผิดแก้ได้ทุกเมื่อ แม้จบเกมแล้ว) (${bestOf > 1 ? `${bestOf} ยก รวมคะแนนทุกยก ใครมากกว่าชนะ` : 'ยกเดียว'}) แล้วกด "จบเกม" หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง · `}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
           </p>
           </div>
           {/* โซนอันดับ: จอใหญ่อยู่ด้านขวา จอเล็กอยู่ใต้แผนผัง */}
