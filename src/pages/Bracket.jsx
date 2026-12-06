@@ -600,28 +600,36 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                 ['🥈', 2, teamsAt(2)[0]],
                 ['🥉', 3, teamsAt(3)[0]],
                 ['🏅', 4, teamsAt(4)[0] || teamsAt(3)[1]],
-              ].map(([medal, n, t]) => (
-                <div key={n} className={`flex items-center gap-2 rounded-xl px-3 py-2.5 font-bold ${t ? '' : 'bg-white text-slate-300 border border-dashed border-slate-200'}`}
-                  style={t ? { background: tint(t.color, 0.22), borderLeft: `5px solid ${t.color}`, boxShadow: `inset 0 0 0 1px ${tint(t.color, 0.35)}` } : undefined}>
-                  <span className="text-lg leading-none">{medal}</span>
-                  <span className="text-xs opacity-70">{n}</span>
-                  {t && <TeamDot team={t} />}
-                  <span className="truncate">{t?.name || 'ยังไม่มี'}</span>
-                  {t && (() => {
-                    // แต้มที่ทีมทำได้ทุกคู่ในเกมนี้ + คะแนนที่ได้ตามอันดับ
-                    const pts = ms.reduce((n, m) => { const [pa, pb] = matchTotals(m); return n + (m.team_a === t.id ? pa : m.team_b === t.id ? pb : 0) }, 0)
-                    const got = Number(rp[String(ranks.get(t.id))] || 0)
-                    return (
-                      <span className="ml-auto text-right leading-tight shrink-0">
-                        <span className="block font-extrabold tabular-nums">{pts} แต้ม</span>
-                        {got > 0 && <span className="block text-[11px] opacity-70">ได้ +{got} คะแนน</span>}
-                      </span>
-                    )
-                  })()}
-                  {t && adjOf(t.id).length > 0 && (() => { const sum = adjOf(t.id).reduce((x, a) => x + Number(a.points), 0); return <span className={`pill ${sum >= 0 ? 'pill-green' : 'pill-red'}`}>{sum > 0 ? '+' : ''}{sum}</span> })()}
-                  {t && canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
-                </div>
-              ))}
+              ].map(([medal, n, t]) => {
+                const pts = t ? ms.reduce((x, m) => { const [pa, pb] = matchTotals(m); return x + (m.team_a === t.id ? pa : m.team_b === t.id ? pb : 0) }, 0) : 0
+                const got = t ? Number(rp[String(ranks.get(t.id))] || 0) : 0
+                const adjSum = t ? adjOf(t.id).reduce((x, a) => x + Number(a.points), 0) : 0
+                return (
+                  <div key={n} className={`rounded-xl px-3 py-2.5 font-bold min-w-0 ${t ? 'flex flex-col gap-1.5' : 'flex items-center gap-2 bg-white text-slate-300 border border-dashed border-slate-200'}`}
+                    style={t ? { background: tint(t.color, 0.22), borderLeft: `5px solid ${t.color}`, boxShadow: `inset 0 0 0 1px ${tint(t.color, 0.35)}` } : undefined}>
+                    {/* บรรทัดบน: เหรียญ · อันดับ · ชื่อสี */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-lg leading-none shrink-0">{medal}</span>
+                      <span className="text-xs opacity-70 shrink-0">{n}</span>
+                      {t && <TeamDot team={t} />}
+                      <span className="truncate min-w-0 flex-1">{t?.name || 'ยังไม่มี'}</span>
+                    </div>
+                    {/* บรรทัดล่าง: แต้ม · คะแนนที่ได้ · ปุ่มปรับคะแนน */}
+                    {t && (
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="leading-tight">
+                          <div className="font-extrabold tabular-nums">{pts} แต้ม</div>
+                          <div className="text-[11px] opacity-70 font-semibold">
+                            {got > 0 ? `ได้ +${got} คะแนน` : 'ยังไม่ได้คะแนน'}
+                            {adjSum !== 0 && <span className={adjSum > 0 ? ' text-emerald-400' : ' text-red-400'}> · ปรับ {adjSum > 0 ? '+' : ''}{adjSum}</span>}
+                          </div>
+                        </div>
+                        {canDraw && <button type="button" className="btn-light !py-1 !px-2.5 text-xs whitespace-nowrap shrink-0" onClick={() => adjust(t)}>± ปรับคะแนน</button>}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </aside>
         </div>
