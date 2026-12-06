@@ -182,11 +182,11 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     // คู่ที่ทีมเปลี่ยนไป → แต้มเดิมใช้ไม่ได้แล้ว
     next.forEach((n) => {
       const o = ms.find((x) => x.id === n.id)
-      if (o && (o.team_a !== n.team_a || o.team_b !== n.team_b)) { n.score_a = null; n.score_b = null }
+      if (o && (o.team_a !== n.team_a || o.team_b !== n.team_b)) { n.sets = [] }
     })
     const changed = next.filter((n) => {
       const o = ms.find((x) => x.id === n.id)
-      return !o || o.winner !== n.winner || o.team_a !== n.team_a || o.team_b !== n.team_b || (o.score_a ?? null) !== (n.score_a ?? null) || (o.score_b ?? null) !== (n.score_b ?? null)
+      return !o || o.winner !== n.winner || o.team_a !== n.team_a || o.team_b !== n.team_b || JSON.stringify(o.sets || []) !== JSON.stringify(n.sets || [])
     })
     if (changed.length && fail((await supabase.from('matches').upsert(changed)).error)) return false
     return syncRanks(next)
@@ -232,31 +232,34 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
     run(() => persist(applyWinner(ms, m.id, cancel ? null : teamId)), cancel ? 'ยกเลิกผลคู่นี้แล้ว' : `${teamOf(teamId)?.name} ชนะ`)
   }
 
-  // นับแต้มของคู่: กด + / − เพิ่มลดแต้มทีละ 1 (บันทึกทันที) แล้วกด "จบเกม" เพื่อสรุปผู้ชนะ (แต้มมากกว่าชนะ) และขึ้นรอบถัดไป
+  // แต่ละคู่แข่งหลายยก (best_of) นับแต้มต่อยกด้วย + / − ใครแต้มมากกว่าชนะยกนั้น ชนะเกินครึ่ง (เช่น 3 ยก ชนะ 2) แล้วกด "จบเกม" เพื่อสรุปผู้ชนะ
+  const bestOf = Math.max(1, Number(game.best_of) || 1)
+  const need = Math.floor(bestOf / 2) + 1
   const [pend, setPend] = useState({})
-  const scoreVal = (m, field) => pend[m.id + field] ?? m[field] ?? 0
-  const bump = async (m, key, delta) => {
+  const setsOf = (m) => pend[m.id] ?? m.sets ?? []
+  const tally = (m) => {
+    const st = setsOf(m)
+    return { a: st.filter((x) => x[0] > x[1]).length, b: st.filter((x) => x[1] > x[0]).length, played: st.filter((x) => x[0] !== x[1]).length }
+  }
+  const bump = async (m, key, i, delta) => {
     if (disabled || m.is_bye || m.winner || !m.team_a || !m.team_b) return
-    const field = key === 'team_a' ? 'score_a' : 'score_b'
-    const v = Math.max(0, scoreVal(m, field) + delta)
-    const k = m.id + field
-    setPend((x) => ({ ...x, [k]: v }))
-    const patch = { [field]: v }
-    // อีกฝั่งยังไม่เคยมีแต้ม → ตั้งเป็น 0 เพื่อให้นับเป็นแต้มของคู่นี้
-    const other = field === 'score_a' ? 'score_b' : 'score_a'
-    if (m[other] == null && pend[m.id + other] == null) patch[other] = 0
-    const { error } = await supabase.from('matches').update(patch).eq('id', m.id)
-    if (fail(error)) { setPend((x) => { const n = { ...x }; delete n[k]; return n }); return }
+    const arr = setsOf(m).map((x) => [...x])
+    while (arr.length <= i) arr.push([0, 0])
+    const idx = key === 'team_a' ? 0 : 1
+    arr[i][idx] = Math.max(0, arr[i][idx] + delta)
+    setPend((x) => ({ ...x, [m.id]: arr }))
+    const { error } = await supabase.from('matches').update({ sets: arr }).eq('id', m.id)
+    if (fail(error)) { setPend((x) => { const n = { ...x }; delete n[m.id]; return n }); return }
     await reloadMatches()
-    setPend((x) => { const n = { ...x }; delete n[k]; return n })
+    setPend((x) => { if (JSON.stringify(x[m.id]) !== JSON.stringify(arr)) return x; const n = { ...x }; delete n[m.id]; return n })
   }
   const finish = (m) => {
     if (disabled || busy || m.is_bye || m.winner || !m.team_a || !m.team_b) return
-    const a = scoreVal(m, 'score_a'), b = scoreVal(m, 'score_b')
-    if (a === b) return notify(`แต้มเสมอกัน ${a} - ${b} ยังจบเกมไม่ได้ แข่งต่อหรือกดชื่อสีเพื่อเลือกผู้ชนะเอง`, 'info')
-    const w = a > b ? m.team_a : m.team_b
-    run(() => persist(applyWinner(ms.map((x) => (x.id === m.id ? { ...x, score_a: a, score_b: b } : x)), m.id, w)),
-      `จบเกม ${teamOf(m.team_a)?.name} ${a} - ${b} ${teamOf(m.team_b)?.name} · ${teamOf(w)?.name} ชนะ`)
+    const t = tally(m)
+    if (t.a < need && t.b < need) return notify(`ยังไม่มีสีที่ชนะครบ ${need} ยก (ตอนนี้ ${t.a}-${t.b}) นับแต้มยกต่อไป หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง`, 'info')
+    const w = t.a >= need ? m.team_a : m.team_b
+    run(() => persist(applyWinner(ms.map((x) => (x.id === m.id ? { ...x, sets: setsOf(m) } : x)), m.id, w)),
+      `จบเกม ${teamOf(m.team_a)?.name} ${t.a} - ${t.b} ${teamOf(m.team_b)?.name} · ${teamOf(w)?.name} ชนะ`)
   }
   const reopen = async (m) => {
     if (disabled || busy) return
@@ -329,7 +332,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
           <div className="min-w-0">
           {/* แผนผังแนวต้นไม้: ผู้ชนะอยู่บนสุด ลงมาเป็นคู่ชิง และสีรอบแรกอยู่ล่างสุด กดชื่อสีเพื่อเลือกให้ชนะ/ขึ้นไปรอบถัดไป */}
           <div className="overflow-x-auto pb-2">
-            <div style={{ minWidth: `${2 ** R * 6.5}rem` }}>
+            <div style={{ minWidth: `${2 ** R * 8.5}rem` }}>
               {(() => {
                 const N = 2 ** R
                 const final = ms.find((m) => m.round === R && m.slot === 0)
@@ -366,13 +369,30 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                       {solid && <Badge n={rankNo(tid)} />}
                       {t ? <>{!solid && <TeamDot team={t} size={8} />}<span className="truncate">{t.name}</span>{won && <span>✓</span>}</> : <span className="font-semibold text-xs">{key2 === 'team_b' && m.is_bye ? 'บาย' : m.round === 1 ? 'ยังไม่ได้เลือก' : 'รอผล'}</span>}
                     </button>
-                    {m.team_a && m.team_b && !m.is_bye && !editing && (
-                      <div className="mt-1 flex items-center justify-center gap-1.5">
-                        {!m.winner && !disabled && <button type="button" className="btn-light !w-7 !h-7 !p-0 grid place-items-center text-base leading-none" onClick={() => bump(m, key2, -1)}>−</button>}
-                        <span className="min-w-8 text-center font-black tabular-nums text-lg">{scoreVal(m, key2 === 'team_a' ? 'score_a' : 'score_b')}</span>
-                        {!m.winner && !disabled && <button type="button" className="btn-dark !w-7 !h-7 !p-0 grid place-items-center text-base leading-none" onClick={() => bump(m, key2, 1)}>+</button>}
-                      </div>
-                    )}
+                    {m.team_a && m.team_b && !m.is_bye && !editing && (() => {
+                      const st = setsOf(m)
+                      const t = tally(m)
+                      const over = t.a >= need || t.b >= need
+                      const show = over || m.winner ? st.length : Math.min(bestOf, Math.max(st.length, t.played + 1))
+                      const idx = key2 === 'team_a' ? 0 : 1
+                      return (
+                        <div className="mt-1.5 space-y-1">
+                          {Array.from({ length: show }, (_, i) => {
+                            const v = st[i]?.[idx] ?? 0
+                            const wonSet = st[i] && st[i][idx] > st[i][1 - idx]
+                            return (
+                              <div key={i} className="flex items-center justify-center gap-1">
+                                <span className="text-[10px] font-bold text-slate-400 w-5 text-right">ยก{i + 1}</span>
+                                {!m.winner && !disabled && <button type="button" className="btn-light !w-6 !h-6 !p-0 grid place-items-center text-sm leading-none" onClick={() => bump(m, key2, i, -1)}>−</button>}
+                                <span className={`min-w-6 text-center font-black tabular-nums ${wonSet ? 'text-emerald-400' : ''}`}>{v}</span>
+                                {!m.winner && !disabled && <button type="button" className="btn-dark !w-6 !h-6 !p-0 grid place-items-center text-sm leading-none" onClick={() => bump(m, key2, i, 1)}>+</button>}
+                              </div>
+                            )
+                          })}
+                          <div className="text-center text-xs font-extrabold text-slate-500">ชนะ {key2 === 'team_a' ? t.a : t.b} ยก</div>
+                        </div>
+                      )
+                    })()}
                   </>)
                 }
                 const Cell = ({ span, children }) => (
@@ -433,7 +453,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
             </div>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : 'กด + / − นับแต้มใต้ชื่อสี แล้วกด "จบเกม" (แต้มมากกว่าชนะ) หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง · '}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
+            {editing ? 'เลือกสีใส่แต่ละช่อง (เลือกสีที่อยู่ช่องอื่นแล้วจะย้ายมาให้) แล้วกด "เสร็จสิ้นการจับคู่"' : `${disabled ? '' : `นับแต้มแต่ละยกด้วย + / − ใต้ชื่อสี (${bestOf > 1 ? `ชนะ ${need} ใน ${bestOf} ยก` : 'ยกเดียว'}) แล้วกด "จบเกม" หรือกดชื่อสีเพื่อเลือกผู้ชนะเอง · `}อันดับจะถูกบันทึกลงผลกีฬาอัตโนมัติ`}
           </p>
           </div>
           {/* โซนอันดับ: จอใหญ่อยู่ด้านขวา จอเล็กอยู่ใต้แผนผัง */}

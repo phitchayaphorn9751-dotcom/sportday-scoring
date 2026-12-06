@@ -434,7 +434,7 @@ export function CriteriaPage() {
               <div>
                 <H sub="การสุ่มจับคู่และบันทึกผลแต่ละเกมอยู่ที่เมนู กรอกคะแนน">เกมในส่วนนี้</H>
                 <EditableTable table="games" noun="เกม" rows={games.rows.filter((g) => g.section_id === current.id)} reload={games.reload}
-                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }, { key: 'rounds', label: 'จำนวนรอบ (เฉลี่ยคะแนน)', type: 'number', w: 'w-40' }, { key: 'format', label: 'รูปแบบ', type: 'select', options: [['bracket', 'แข่งแพ้คัดออก (แผนผัง)'], ['ranking', 'เล่นพร้อมกันทุกสี (กรอกอันดับ)']] }]} />
+                  defaults={{ name: 'เกมใหม่', section_id: current.id }} columns={[{ key: 'name', label: 'ชื่อเกม' }, { key: 'best_of', label: 'จำนวนยกต่อคู่ (3 = ชนะ 2 ใน 3)', type: 'number', w: 'w-44' }, { key: 'rounds', label: 'จำนวนรอบ (เฉลี่ยคะแนน)', type: 'number', w: 'w-40' }, { key: 'format', label: 'รูปแบบ', type: 'select', options: [['bracket', 'แข่งแพ้คัดออก (แผนผัง)'], ['ranking', 'เล่นพร้อมกันทุกสี (กรอกอันดับ)']] }]} />
               </div>
             </>
           ) : (
