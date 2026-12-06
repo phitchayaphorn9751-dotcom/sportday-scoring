@@ -143,6 +143,12 @@ export function Dashboard() {
   const bonusSections = sections.rows.filter((x) => x.kind === 'bonus')
   // คอลัมน์คะแนนแต่ละเกมในส่วนกีฬา (คะแนนดิบตามอันดับ ก่อนคูณสัดส่วน)
   const gameCols = sections.rows.filter((x) => x.kind === 'rank').flatMap((sec) => games.rows.filter((g) => g.section_id === sec.id).map((g) => ({ g, sec })))
+  // กรอบเส้นประล้อมกลุ่มคอลัมน์เกม (ซ้าย/ขวาที่คอลัมน์ริม · บนที่หัวตาราง · ล่างที่แถวสุดท้าย)
+  const frame = (ci, { head = false, last = false } = {}) => [
+    'border-dashed border-slate-400',
+    ci === 0 ? 'border-l-2' : '', ci === gameCols.length - 1 ? 'border-r-2' : '',
+    head ? 'border-t-2' : '', last ? 'border-b-2' : '',
+  ].join(' ')
   const gamePts = (g, sec, teamId) => {
     const res = results.rows.find((r) => r.game_id === g.id && r.team_id === teamId)
     if (!res) return null
@@ -205,7 +211,7 @@ export function Dashboard() {
             <tr className="text-left border-b border-slate-200">
               <th className="label p-4">สี</th>
               {scoredSections.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} ({fmt(x.weight)}%)</th>)}
-              {gameCols.map(({ g }) => <th key={g.id} className="label p-4 text-right !text-slate-500 whitespace-nowrap">{g.name}</th>)}
+              {gameCols.map(({ g }, ci) => <th key={g.id} className={`label p-4 text-right !text-slate-500 whitespace-nowrap ${frame(ci, { head: true })}`}>{g.name}</th>)}
               {bonusSections.map((x) => <th key={x.id} className="label p-4 text-right">{x.name} (+{fmt(x.points)})</th>)}
               {hasAdj && <th className="label p-4 text-right">ปรับคะแนน</th>}
               {show && <th className="label p-4 text-right">รวม</th>}
@@ -213,15 +219,15 @@ export function Dashboard() {
             </tr>
           </thead>
           <tbody>
-            {[...standings].sort((a, b) => (show ? a.rank - b.rank : teams.rows.findIndex((t) => t.id === a.team.id) - teams.rows.findIndex((t) => t.id === b.team.id))).map((r) => (
+            {[...standings].sort((a, b) => (show ? a.rank - b.rank : teams.rows.findIndex((t) => t.id === a.team.id) - teams.rows.findIndex((t) => t.id === b.team.id))).map((r, ri, arr) => (
               <tr key={r.team.id} className="border-b border-slate-100 last:border-0">
                 <td className="p-4 font-semibold"><div className="flex items-center gap-2"><TeamDot team={r.team} />{r.team.name}</div></td>
                 {r.parts.map((p) => (
                   <td key={p.section.id} className="p-4 text-right font-semibold">{fmt(p.pct)}</td>
                 ))}
-                {gameCols.map(({ g, sec }) => {
+                {gameCols.map(({ g, sec }, ci) => {
                   const v = gamePts(g, sec, r.team.id)
-                  return <td key={g.id} className="p-4 text-right tabular-nums text-slate-500">{v == null ? <span className="text-slate-300">–</span> : fmt(v)}</td>
+                  return <td key={g.id} className={`p-4 text-right tabular-nums text-slate-500 ${frame(ci, { last: ri === arr.length - 1 })}`}>{v == null ? <span className="text-slate-300">–</span> : fmt(v)}</td>
                 })}
                 {r.bonuses.map((b) => (
                   <td key={b.section.id} className="p-4 text-right">{b.got ? <span className="pill pill-green">+{fmt(b.pct)}</span> : <span className="text-slate-300">–</span>}</td>
