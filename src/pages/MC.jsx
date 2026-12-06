@@ -49,7 +49,7 @@ export default function McSummary({ standings, teams, sections, games, results, 
       const gs = games.filter((g) => g.section_id === sec.id).map((g) => {
         const at = (k) => teams.filter((t) => results.some((r) => r.game_id === g.id && r.team_id === t.id && r.rank === k))
         const done = teams.length > 0 && teams.every((t) => results.some((r) => r.game_id === g.id && r.team_id === t.id))
-        return { g, done, first: at(1), second: at(2), third: at(3) }
+        return { g, done, first: at(1), second: at(2), third: at(3), fourth: at(4) }
       })
       return { sec, kind: 'rank', games: gs }
     }
@@ -72,7 +72,7 @@ export default function McSummary({ standings, teams, sections, games, results, 
           if (!res) return { icon: '⏳', label: `${x.g.name} · ยังไม่มีผล`, value: '–', win: false }
           const pts = isMultiRound(x.g) && res.points != null ? Number(res.points) : Number(rp[String(res.rank)] || 0)
           if (res.rank === 1) wins.push(`ชนะเลิศเกม ${x.g.name}`)
-          const label = res.rank === 1 ? 'ชนะเลิศ' : res.rank === 2 ? 'รองชนะเลิศ' : res.rank === 3 ? 'อันดับ 3 (ร่วม)' : `อันดับ ${res.rank}`
+          const label = res.rank === 1 ? 'ชนะเลิศ' : res.rank === 2 ? 'รองชนะเลิศ' : res.rank === 3 ? (results.some((q) => q.game_id === x.g.id && q.rank === 4) ? 'อันดับ 3' : 'อันดับ 3 (ร่วม)') : `อันดับ ${res.rank}`
           return { icon: MEDAL[Math.min(res.rank, 4) - 1], label: `${x.g.name} · ${label}${isMultiRound(x.g) ? ` (เฉลี่ย ${x.g.rounds} รอบ)` : ''}`, value: `+${fmt(pts)} แต้ม`, win: res.rank === 1 }
         })
         sections.push({ id: sec.id, name: sec.name, note: `รวม ${fmt(p.raw)}/${fmt(p.max)} แต้ม → ${fmt(sec.weight)}%`, points: p.pct, lines })
@@ -104,7 +104,7 @@ export default function McSummary({ standings, teams, sections, games, results, 
       lines.push(`\nส่วน${p.sec.name} (${fmt(p.sec.weight)}%)`)
       p.games.forEach((x) => {
         lines.push(x.done
-          ? `- เกม ${x.g.name}: ชนะเลิศคือทีม ${names(x.first)} รองชนะเลิศทีม ${names(x.second)} และอันดับ 3 ร่วมทีม ${names(x.third)}`
+          ? `- เกม ${x.g.name}: ชนะเลิศคือทีม ${names(x.first)} รองชนะเลิศทีม ${names(x.second)} ${x.fourth.length ? `อันดับ 3 ทีม ${names(x.third)} และอันดับ 4 ทีม ${names(x.fourth)}` : `และอันดับ 3 ร่วมทีม ${names(x.third)}`}`
           : `- เกม ${x.g.name}: ยังไม่มีผลสรุป`)
       })
     } else if (p.any) {
@@ -250,7 +250,8 @@ export default function McSummary({ standings, teams, sections, games, results, 
                         <div className="mt-2 text-sm space-y-1">
                           <div>🥇 <b>{names(x.first)}</b></div>
                           <div>🥈 {names(x.second)}</div>
-                          <div>🥉 {names(x.third)} <span className="text-xs text-slate-400">(ร่วม)</span></div>
+                          <div>🥉 {names(x.third)}{!x.fourth.length && <span className="text-xs text-slate-400"> (ร่วม)</span>}</div>
+                          {x.fourth.length > 0 && <div>🏅 {names(x.fourth)}</div>}
                         </div>
                       ) : null}
                     </div>

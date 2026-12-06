@@ -109,16 +109,38 @@ export function applyWinner(list, matchId, teamId) {
   return normalize(ms)
 }
 
-/** อันดับที่ได้จากแผนผัง: ชนะเลิศ=1, แพ้ชิง=2, แพ้รอบรอง=3 (ที่ 3-4 ร่วมกัน), แพ้ก่อนหน้า=5 */
+/** แต้มรวมของทีมฝั่ง a/b ในคู่หนึ่ง (รวมทุกยก) */
+export const matchTotals = (m) => {
+  const st = m.sets || []
+  return [st.reduce((n, x) => n + (Number(x[0]) || 0), 0), st.reduce((n, x) => n + (Number(x[1]) || 0), 0)]
+}
+
+/** อันดับที่ได้จากแผนผัง: ชนะเลิศ=1, แพ้ชิง=2, แพ้รอบรอง=3 และ 4 (เรียงตามแต้มที่ทำได้ในคู่รองฯ
+ *  เท่ากันดูแต้มรวมทุกคู่ ถ้ายังเท่ากันอีกเป็นที่ 3 ร่วม), แพ้ก่อนหน้า=5 */
 export function ranksFrom(list) {
   const out = new Map()
   if (!list.length) return out
   const R = Math.max(...list.map((m) => m.round))
+  const semiLosers = [] // { team, pts } ผู้แพ้รอบรองชนะเลิศ
   for (const m of list) {
     if (!m.winner || !m.team_a || !m.team_b) continue // ยังไม่แข่ง หรือเป็นบาย
     const loser = m.winner === m.team_a ? m.team_b : m.team_a
     out.set(loser, m.round === R ? 2 : m.round === R - 1 ? 3 : 5)
     if (m.round === R) out.set(m.winner, 1)
+    if (m.round === R - 1 && R > 1) {
+      const [pa, pb] = matchTotals(m)
+      semiLosers.push({ team: loser, pts: loser === m.team_a ? pa : pb })
+    }
+  }
+  if (semiLosers.length === 2) {
+    const total = (tid) => list.reduce((n, m) => {
+      const [pa, pb] = matchTotals(m)
+      return n + (m.team_a === tid ? pa : m.team_b === tid ? pb : 0)
+    }, 0)
+    const [x, y] = semiLosers
+    let d = x.pts - y.pts
+    if (d === 0) d = total(x.team) - total(y.team)
+    if (d !== 0) { out.set(d > 0 ? x.team : y.team, 3); out.set(d > 0 ? y.team : x.team, 4) }
   }
   return out
 }

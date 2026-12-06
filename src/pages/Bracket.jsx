@@ -296,7 +296,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
   // เลขอันดับของทีม (1 ชนะเลิศ · 2 รองชนะเลิศ · 3/4 แพ้รอบรอง) ใช้ติดมุมกรอบสี
   const rankNo = (tid) => {
     const r = ranks.get(tid)
-    if (r === 1 || r === 2) return r
+    if (r === 1 || r === 2 || r === 4) return r
     if (r === 3) return 3 + Math.max(0, teams.filter((t) => ranks.get(t.id) === 3).findIndex((t) => t.id === tid))
     return null
   }
@@ -571,7 +571,7 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
                 ['🥇', 1, teamsAt(1)[0]],
                 ['🥈', 2, teamsAt(2)[0]],
                 ['🥉', 3, teamsAt(3)[0]],
-                ['🏅', 4, teamsAt(3)[1]],
+                ['🏅', 4, teamsAt(4)[0] || teamsAt(3)[1]],
               ].map(([medal, n, t]) => (
                 <div key={n} className={`flex items-center gap-2 rounded-xl px-3 py-2.5 font-bold ${t ? '' : 'bg-white text-slate-300 border border-dashed border-slate-200'}`}
                   style={t ? { background: tint(t.color, 0.22), borderLeft: `5px solid ${t.color}`, boxShadow: `inset 0 0 0 1px ${tint(t.color, 0.35)}` } : undefined}>
