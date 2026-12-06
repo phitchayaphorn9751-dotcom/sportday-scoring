@@ -334,19 +334,29 @@ export function Bracket({ game, index = 0, teams, matches, reloadMatches, reload
           const v = st[cs]?.[idx] ?? 0
           const total = idx === 0 ? tl.a : tl.b
           const isW = bm.winner && bm.winner === bm[k]
+          const minus = (cls) => <button type="button" className={`${cls} rounded-full bg-black/25 hover:bg-black/35 font-black leading-none shrink-0`} onClick={() => bump(bm, k, cs, -1)}>−</button>
+          const plus = (cls) => <button type="button" className={`${cls} rounded-full bg-black/35 hover:bg-black/45 font-black leading-none shadow-xl shrink-0`} onClick={() => bump(bm, k, cs, 1)}>+</button>
           return (
-            <div className={`flex-1 min-h-[16rem] wide:min-h-0 flex flex-col items-center justify-center gap-2 sm:gap-4 p-4 sm:p-6 relative transition ${bm.winner && !isW ? 'opacity-45' : ''}`}
+            <div className={`flex-none wide:flex-1 wide:min-h-0 flex flex-col items-center justify-center gap-2 sm:gap-3 px-4 py-5 sm:p-6 relative transition ${bm.winner && !isW ? 'opacity-45' : ''}`}
               style={{ background: t?.color || '#334155', color: ink(t?.color) }}>
-              {isW && <div className="absolute top-4 text-4xl">🏆</div>}
-              <div className="text-2xl sm:text-4xl wide:text-5xl font-black text-center break-words max-w-full">{t?.name}</div>
+              <div className="text-2xl sm:text-4xl wide:text-5xl font-black text-center break-words max-w-full">{isW && '🏆 '}{t?.name}</div>
               <div className="text-sm sm:text-base font-extrabold opacity-90">คะแนนรวม <span className="text-2xl sm:text-3xl tabular-nums">{total}</span></div>
-              <div className="text-[6.5rem] sm:text-[9rem] wide:text-[clamp(7rem,22vh,13rem)] leading-none font-black tabular-nums">{v}</div>
-              {!locked && (
-                <div className="flex items-center gap-5">
-                  <button type="button" className="w-14 h-14 sm:w-20 sm:h-20 rounded-full bg-black/25 hover:bg-black/35 text-4xl sm:text-5xl font-black leading-none" onClick={() => bump(bm, k, cs, -1)}>−</button>
-                  <button type="button" className="w-24 h-24 sm:w-32 sm:h-32 wide:w-[clamp(6rem,18vh,10rem)] wide:h-[clamp(6rem,18vh,10rem)] rounded-full bg-black/35 hover:bg-black/45 text-6xl sm:text-7xl font-black leading-none shadow-xl" onClick={() => bump(bm, k, cs, 1)}>+</button>
-                </div>
-              )}
+              {/* จอแคบ/แนวตั้ง: − แต้ม + อยู่แถวเดียวกัน เพื่อไม่กินความสูง */}
+              <div className="wide:hidden flex items-center justify-center gap-3 sm:gap-6 w-full">
+                {!locked && minus('w-14 h-14 sm:w-20 sm:h-20 text-4xl sm:text-5xl')}
+                <div className="text-[5.5rem] sm:text-[8rem] leading-none font-black tabular-nums min-w-[1.2em] text-center">{v}</div>
+                {!locked && plus('w-20 h-20 sm:w-28 sm:h-28 text-5xl sm:text-6xl')}
+              </div>
+              {/* จอกว้าง/มือถือแนวนอน: แต้มด้านบน ปุ่มด้านล่าง ขนาดตามความสูงจอ */}
+              <div className="hidden wide:flex flex-col items-center gap-3 min-h-0">
+                <div className="text-[clamp(5rem,20vh,13rem)] leading-none font-black tabular-nums">{v}</div>
+                {!locked && (
+                  <div className="flex items-center gap-5">
+                    {minus('w-[clamp(3rem,9vh,5rem)] h-[clamp(3rem,9vh,5rem)] text-4xl')}
+                    {plus('w-[clamp(4.5rem,16vh,10rem)] h-[clamp(4.5rem,16vh,10rem)] text-6xl')}
+                  </div>
+                )}
+              </div>
             </div>
           )
         }
